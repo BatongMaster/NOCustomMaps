@@ -1011,13 +1011,20 @@ namespace CustomMaps.Patches
             try
             {
                 MethodInfo method = AccessTools.Method(typeof(AeroPart), "UpdateJobFields");
-                if (method == null || AccessTools.Field(typeof(AeroPart), "submergedAmount") == null ||
-                    AccessTools.Field(typeof(AeroPart), "collisionSize") == null || AccessTools.Field(typeof(AeroPart), "liftNormal") == null)
+                // Game 0.35 renamed AeroPart.collisionSize to collisionExtents; either is the part's size used
+                // for the depth below.
+                string sizeField = AccessTools.Field(typeof(AeroPart), "collisionExtents") != null ? "collisionExtents"
+                    : AccessTools.Field(typeof(AeroPart), "collisionSize") != null ? "collisionSize" : null;
+                if (method == null || sizeField == null || AccessTools.Field(typeof(AeroPart), "submergedAmount") == null ||
+                    AccessTools.Field(typeof(AeroPart), "liftNormal") == null)
                 {
                     Plugin.LogWarning("lake water: AeroPart.UpdateJobFields or its fields are gone, so aircraft fly through lakes");
                     return false;
                 }
 
+                _size = AccessTools.FieldRefAccess<AeroPart, Vector3>(sizeField);
+                _submerged = AccessTools.FieldRefAccess<AeroPart, float>("submergedAmount");
+                _liftNormal = AccessTools.FieldRefAccess<AeroPart, Transform>("liftNormal");
                 harmony.Patch(method, prefix: new HarmonyMethod(AccessTools.Method(typeof(AeroPartLakePatch), nameof(Prefix))));
                 return true;
             }
@@ -1028,13 +1035,18 @@ namespace CustomMaps.Patches
             }
         }
 
-        static void Prefix(ref float ___submergedAmount, Vector3 ___collisionSize, Transform ___liftNormal)
+        static AccessTools.FieldRef<AeroPart, Vector3> _size;
+        static AccessTools.FieldRef<AeroPart, float> _submerged;
+        static AccessTools.FieldRef<AeroPart, Transform> _liftNormal;
+
+        static void Prefix(AeroPart __instance)
         {
             LakeFrame frame = LakeWater.Frame;
-            if (frame == null || ___liftNormal == null) return;
+            Transform liftNormal = _liftNormal(__instance);
+            if (frame == null || liftNormal == null) return;
 
-            float depth = LakeWater.LakeDepth(frame, ___liftNormal.position, ___collisionSize.y);
-            if (depth > ___submergedAmount) ___submergedAmount = depth;
+            float depth = LakeWater.LakeDepth(frame, liftNormal.position, _size(__instance).y);
+            if (depth > _submerged(__instance)) _submerged(__instance) = depth;
         }
     }
 

@@ -131,7 +131,7 @@ namespace CustomMaps.Patches
         static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.PlaneAim != null
             && AccessTools.Field(typeof(AircraftParameters), "aircraftGLimit") != null;
 
-        static void Prefix(AutopilotPlane __instance, ref GlobalPosition destination, bool ignoreCollisions, bool runwayAlign,
+        static void Prefix(AutopilotPlane __instance, [HarmonyArgument(0)] ref GlobalPosition destination, bool ignoreCollisions, bool runwayAlign,
                            bool followTerrain)
         {
             if (!AITerrainSwitch.Active || followTerrain || runwayAlign || __instance == null || AITerrain.Faulted(Part)) return;
@@ -232,7 +232,7 @@ namespace CustomMaps.Patches
 
         static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.HelicopterAim != null;
 
-        static void Prefix(AutopilotHelo __instance, ref GlobalPosition destination, ref float altitudeHold, bool followTerrain)
+        static void Prefix(AutopilotHelo __instance, [HarmonyArgument(0)] ref GlobalPosition destination, ref float altitudeHold, bool followTerrain)
         {
             if (!AITerrainSwitch.Active || __instance == null || AITerrain.Faulted(Part)) return;
             try
@@ -286,7 +286,7 @@ namespace CustomMaps.Patches
 
         static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.TiltrotorAim != null;
 
-        static void Prefix(AutopilotTiltwing __instance, GlobalPosition destination, ref float altitudeHold, bool followTerrain)
+        static void Prefix(AutopilotTiltwing __instance, [HarmonyArgument(0)] GlobalPosition destination, ref float altitudeHold, bool followTerrain)
         {
             if (!AITerrainSwitch.Active || __instance == null || AITerrain.Faulted(Part)) return;
             try

@@ -284,6 +284,25 @@ namespace CustomMaps.Patches
         /// this does not read (a road without both ends or points, a junction not in the list), with
         /// nothing changed beyond what the game's method changes before reaching the same place.
         /// </summary>
+        /// <summary>Game 0.34's <c>RoadNetwork.TryGetNearestRoad</c>, which 0.35 removed. Only reached while
+        /// <see cref="Supported"/> holds, which on 0.35 it does not (its <c>TryPathfind</c> changed), so the
+        /// game's own search runs there; kept so the patch stays whole for the version it was checked on.</summary>
+        static bool TryGetNearestRoad(RoadNetwork network, GlobalPosition fromPosition, out Road nearestRoad)
+        {
+            nearestRoad = null;
+            float best = float.MaxValue;
+            foreach (Road road in network.roads)
+            {
+                if (!road.InBounds(fromPosition)) continue;
+                foreach (GlobalPosition point in road.points)
+                {
+                    float d = FastMath.SquareDistance(point, fromPosition);
+                    if (d < best) { nearestRoad = road; best = d; }
+                }
+            }
+            return nearestRoad != null;
+        }
+
         static bool Opening(RoadNetwork network, List<Node> nodes, GlobalPosition startPos, GlobalPosition targetPos,
                             out Node start, out Node target, out bool nearTarget)
         {
@@ -292,7 +311,7 @@ namespace CustomMaps.Patches
 
             network.ClearPathfindingData();
 
-            if (network.TryGetNearestRoad(startPos, out Road nearestRoad))
+            if (TryGetNearestRoad(network, startPos, out Road nearestRoad))
             {
                 if (nearestRoad.startNode == null || nearestRoad.endNode == null) return false;
                 float toStart = FastMath.SquareDistance(startPos, nearestRoad.startNode.position);
@@ -308,7 +327,7 @@ namespace CustomMaps.Patches
             start.dist = 0f;
 
             float range = float.MaxValue;
-            if (network.TryGetNearestRoad(targetPos, out Road targetRoad))
+            if (TryGetNearestRoad(network, targetPos, out Road targetRoad))
             {
                 if (targetRoad.startNode == null || targetRoad.endNode == null) return false;
                 float toStart = FastMath.SquareDistance(targetPos, targetRoad.startNode.position);

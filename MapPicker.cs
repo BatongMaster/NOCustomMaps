@@ -187,7 +187,7 @@ namespace CustomMaps
 
             // Nothing else puts the custom maps in the game's list on this path: the registrar runs when
             // the game asks to load, name or check a map.
-            MapRegistrar.Ensure(_menu.mapLoader);
+            MapRegistrar.Ensure(MapLoader.i);
 
             List<Tile> wanted = Wanted();
             if (wanted.Count > 0)
@@ -229,10 +229,10 @@ namespace CustomMaps
 
             var shown = new HashSet<string>(StringComparer.Ordinal);
             foreach (NewMissionMapButton button in _menu.mapButtons ?? Array.Empty<NewMissionMapButton>())
-                if (button != null && button.mapDetails != null && button.mapDetails.PrefabName != null)
-                    shown.Add(button.mapDetails.PrefabName);
+                if (button != null && button.mapDetails != null && button.mapDetails.JsonKey.Path != null)
+                    shown.Add(button.mapDetails.JsonKey.Path);
 
-            MapDetails[] offered = _menu.mapLoader != null ? _menu.mapLoader.Maps : null;
+            MapDetails[] offered = MapLoader.i != null ? MapLoader.i.Maps : null;
             if (offered == null) return wanted;
 
             int copies = Plugin.NewMissionTileCopies != null ? Mathf.Clamp(Plugin.NewMissionTileCopies.Value, 1, 50) : 1;
@@ -240,7 +240,7 @@ namespace CustomMaps
             foreach (LoadedMap map in BundleLoader.Maps)
             {
                 if (map.Details == null || map.PrefabName == null || shown.Contains(map.PrefabName)) continue;
-                if (Array.FindIndex(offered, d => d != null && d.PrefabName == map.PrefabName) < 0) continue;
+                if (Array.FindIndex(offered, d => d != null && d.JsonKey.Path == map.PrefabName) < 0) continue;
 
                 for (int copy = 0; copy < copies; copy++)
                     wanted.Add(new Tile { Map = map, Copy = copy });
@@ -563,7 +563,7 @@ namespace CustomMaps
 
             var names = new List<string>();
             foreach (NewMissionMapButton button in added)
-                if (!names.Contains(button.mapDetails.PrefabName)) names.Add(button.mapDetails.PrefabName);
+                if (!names.Contains(button.mapDetails.JsonKey.Path)) names.Add(button.mapDetails.JsonKey.Path);
             Plugin.LogInfo($"New Mission panel ({gameObject.scene.name}): {names.Count} custom map(s) offered as tiles " +
                            $"({added.Count} tile(s)): {string.Join(", ", names)}");
         }
@@ -607,8 +607,8 @@ namespace CustomMaps
                 if (failed && _menu.selectedMap == tile.Map.Details) selectedFailed = true;
             }
 
-            if (selectedFailed && _menu.mapLoader != null && _menu.mapLoader.Maps.Length > 0)
-                _menu.MapSelected(_menu.mapLoader.Maps[0]);
+            if (selectedFailed && MapLoader.i != null && MapLoader.i.Maps.Length > 0)
+                _menu.MapSelected(MapLoader.i.Maps[0]);
 
             // The content's height for the scroll view now, not at the end of the frame, so that a tile scrolled
             // to in this frame is not clamped back to the old height.

@@ -264,7 +264,7 @@ namespace CustomMaps
                     own = RotorPlan.WaypointHold(altitudeTarget, plan.OwnHold, plan.HoldGiven);
                     clearance = RotorPlan.EnvelopeClearance(own, plan.OwnHold, plan.Clearance);
                     planAngle = RotorPlan.PlanAngle(aircraft.GlobalPosition().y, plan.Required, plan.Climb.Climb,
-                                                    Level(aircraft.rb.velocity).magnitude);
+                                                    Level(aircraft.rb.linearVelocity).magnitude);
                 }
             }
 
@@ -273,7 +273,7 @@ namespace CustomMaps
             float envelope = TerrainEnvelope.ClimbAngle(position.y, _distance, _ground, n, clearance, least, aboveGround,
                                                         lookAhead, TerrainEnvelope.Cone);
 
-            if (OtherDirection(aircraft.rb.velocity, direction, LeastSampledSpeed, out Vector3 path))
+            if (OtherDirection(aircraft.rb.linearVelocity, direction, LeastSampledSpeed, out Vector3 path))
             {
                 Sample(position, path, horizon, n, 0f);
                 envelope = Math.Max(envelope, TerrainEnvelope.ClimbAngle(position.y, _distance, _ground, n, clearance, least,
@@ -359,7 +359,7 @@ namespace CustomMaps
             Sample(position, across, reach, n, 0f);
             float angle = TerrainEnvelope.ClimbAngle(position.y, _distance, _ground, n, TerrainEnvelope.PlaneClearance, TerrainEnvelope.Cone);
 
-            if (OtherDirection(aircraft.rb.velocity, across, LeastSampledSpeed, out Vector3 path))
+            if (OtherDirection(aircraft.rb.linearVelocity, across, LeastSampledSpeed, out Vector3 path))
             {
                 Sample(position, path, reach, n, 0f);
                 angle = Math.Max(angle, TerrainEnvelope.ClimbAngle(position.y, _distance, _ground, n, TerrainEnvelope.PlaneClearance, TerrainEnvelope.Cone));
@@ -548,7 +548,7 @@ namespace CustomMaps
 
             if (now < plan.DetourUntil) destination = plan.DetourPoint;
 
-            plan.Slowing = RotorPlan.Slowing(plan.Slowing, Level(aircraft.rb.velocity).magnitude, plan.Allowed);
+            plan.Slowing = RotorPlan.Slowing(plan.Slowing, Level(aircraft.rb.linearVelocity).magnitude, plan.Allowed);
             if (!plan.Slowing)
             {
                 plan.AnchorTime = float.NegativeInfinity;
@@ -572,7 +572,7 @@ namespace CustomMaps
         static void Replan(Aircraft aircraft, Plan plan, Vector3 toDestination, float distance, float hold, bool steer, float now)
         {
             GlobalPosition here = aircraft.GlobalPosition();
-            Vector3 velocity = aircraft.rb.velocity;
+            Vector3 velocity = aircraft.rb.linearVelocity;
             float speed = Level(velocity).magnitude;
 
             // What the aircraft has climbed since the last look, against what it was asked for.
@@ -680,7 +680,7 @@ namespace CustomMaps
             bool rotorReady = rotor != null && rotor.GetRPM() >= state.maxRPM * 0.9f;
 
             TakeoffWatch.Verdict verdict = _takeoffs.GetOrCreateValue(state).Update(Time.timeSinceLevelLoad, rotorReady,
-                aircraft.radarAlt, inputs != null ? inputs.throttle : 0f, aircraft.rb.velocity.y);
+                aircraft.radarAlt, inputs != null ? inputs.throttle : 0f, aircraft.rb.linearVelocity.y);
             if (verdict == TakeoffWatch.Verdict.Wait) return false;
 
             string why = verdict == TakeoffWatch.Verdict.LastChance ? "still on or near its pad after 27 s"
