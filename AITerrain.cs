@@ -49,8 +49,9 @@ namespace CustomMaps
 
         /// <summary>The ground the AI's own line-casts meet: the map's terrain, roads, bridges and
         /// buildings, its lakes' water (trigger boxes, which these casts meet as the game's do), and
-        /// the shells of the ExclusionZones layer the game gives the AI to keep out of.</summary>
-        static readonly int FlightMask = (int)PhysicsLayers.StaticsMask | (int)PhysicsLayers.ExclusionZonesMask;
+        /// the shells of the ExclusionZones layer the game gives the AI to keep out of. Game 0.35 calls
+        /// these, with its Water layer, <c>PhysicsLayers.AutopilotAvoid</c> and casts its own against it.</summary>
+        static readonly int FlightMask = PhysicsLayers.AutopilotAvoid.value;
 
         /// <summary>A runway's approach is tested against the Statics layer only: an airbase's own
         /// keep-out shell is no hill.</summary>
@@ -179,12 +180,19 @@ namespace CustomMaps
 
         /// <summary>The height of the ground (or the sea, when that is higher or there is nothing
         /// under the point), in scene coordinates, under the scene point (x, z).</summary>
-        static float GroundY(float x, float z, int mask)
+        static float GroundY(float x, float z, int mask) => GroundY(x, z, mask, out _);
+
+        /// <summary>As <see cref="GroundY(float, float, int)"/>, with the normal of what the probe met
+        /// (straight up where it met nothing), as game 0.35's own probe gives it back.</summary>
+        static float GroundY(float x, float z, int mask, out Vector3 normal)
         {
             float sea = Datum.LocalSeaY;
             var top = new Vector3(x, sea + ProbeTop, z);
             var bottom = new Vector3(x, sea - 1f, z);
-            return Physics.Linecast(top, bottom, out RaycastHit hit, mask) ? Math.Max(hit.point.y, sea) : sea;
+            normal = Vector3.up;
+            if (!Physics.Linecast(top, bottom, out RaycastHit hit, mask)) return sea;
+            normal = hit.normal;
+            return Math.Max(hit.point.y, sea);
         }
 
         /// <summary>Fills <see cref="_distance"/> and <see cref="_ground"/> with
@@ -224,12 +232,16 @@ namespace CustomMaps
         /// The point a terrain-following AI aircraft aims at, in place of
         /// <c>Autopilot.TerrainWaypoint</c>'s: at the same distance ahead along the same direction,
         /// at the height of the envelope over every sample out to twice that distance along that
-        /// direction and along the aircraft's own path. False leaves it to the game.
+        /// direction and along the aircraft's own path. False leaves it to the game. Beside it, as game
+        /// 0.35 gives them back: the ground's normal at the look-ahead point and the climb to the point
+        /// before the hold (<see cref="TerrainEnvelope.AltitudeChange"/>).
         /// </summary>
         internal static bool Waypoint(Autopilot autopilot, Vector3 direction, float altitudeTarget, float lookAhead,
-                                      out GlobalPosition waypoint)
+                                      out GlobalPosition waypoint, out Vector3 normal, out float altitudeChange)
         {
             waypoint = default;
+            normal = Vector3.up;
+            altitudeChange = 0f;
             Aircraft aircraft = autopilot.aircraft;
             if (aircraft == null || aircraft.rb == null || !(lookAhead > 0f)) return false;
 
@@ -281,11 +293,12 @@ namespace CustomMaps
             }
 
             Vector3 point = position + direction * lookAhead;
-            float groundThere = GroundY(point.x, point.z, FlightMask);
+            float groundThere = GroundY(point.x, point.z, FlightMask, out normal);
             float follow = TerrainEnvelope.FollowAngle(position.y, lookAhead, groundThere, own);
             float angle = TerrainEnvelope.WaypointAngle(Math.Max(follow, planAngle), envelope);
 
             point.y = position.y + lookAhead * Mathf.Tan(angle);
+            altitudeChange = TerrainEnvelope.AltitudeChange(point.y, position.y, own);
             waypoint = point.ToGlobalPosition();
             return true;
         }
