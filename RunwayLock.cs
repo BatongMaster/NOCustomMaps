@@ -194,7 +194,7 @@ namespace CustomMaps
         /// was checked against: how the game queues, clears and releases a take-off. The patches that read
         /// the queue are applied only while the running game's is this one.
         /// </summary>
-        public const ulong VerifiedQueueMethods = 0x2FB13ABD2B5BF08DUL;
+        public const ulong VerifiedQueueMethods = 0xEB92D4A390EED0EBUL;   // game 0.35.3, re-checked 2026-12-23
 
         /// <summary>What <see cref="VerifiedQueueMethods"/> covers, as namespace, type and method, combined in
         /// this order with <see cref="IlFingerprint.OfAll"/>.</summary>
@@ -212,7 +212,7 @@ namespace CustomMaps
         /// where the AI's approach registers its landing, and what switching to <c>Aborting_Landing</c> does
         /// (the landing taken off the list, a climb away, and a new approach later).
         /// </summary>
-        public const ulong VerifiedApproachMethods = 0xB095F1CDB4FB1A02UL;
+        public const ulong VerifiedApproachMethods = 0xA4BF064A7AF01614UL;   // game 0.35.3, re-checked 2026-12-23
 
         /// <summary>What <see cref="VerifiedApproachMethods"/> covers, as <see cref="QueueMethods"/>.</summary>
         public static readonly string[][] ApproachMethods =

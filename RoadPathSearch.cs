@@ -78,7 +78,7 @@ namespace CustomMaps
         /// changes how roads are searched turns the patch off rather than overriding the game with an older
         /// copy.
         /// </summary>
-        public const ulong VerifiedGameMethods = 0x0674251804DFFB47UL;
+        public const ulong VerifiedGameMethods = 0xB76F1C9215B731CCUL;   // game 0.35.3 (TryGetRoadOn), re-checked 2026-12-23
 
         /// <summary>
         /// What <see cref="VerifiedGameMethods"/> covers, as namespace, type and method, each

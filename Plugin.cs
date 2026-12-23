@@ -359,7 +359,7 @@ namespace CustomMaps
             Type mapButton = typeof(NuclearOption.MissionEditorScripts.NewMissionMapButton);
             foreach (string[] method in MapTiles.GameMethods)
                 Method(method[1] == mapButton.Name ? mapButton : newMenu, method[2], critical: false);
-            foreach (string field in new[] { "mapLoader", "mapButtons", "selectedMap" })
+            foreach (string field in new[] { "mapButtons", "selectedMap" })   // 0.35 dropped mapLoader for MapLoader.i
                 Field(newMenu, field, critical: false);
             foreach (string field in new[] { "mapDetails", "text", "image", "button" })
                 Field(mapButton, field, critical: false);
