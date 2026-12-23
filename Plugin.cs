@@ -26,7 +26,7 @@ namespace CustomMaps
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.javoski.custommaps";
-        public const string Version = "1.5.0";
+        public const string Version = "1.5.1";
 
         internal static Plugin Instance { get; private set; }
         static ManualLogSource _log;
