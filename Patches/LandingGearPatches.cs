@@ -11,7 +11,7 @@ namespace CustomMaps.Patches
     /// Lets an AI aircraft taxiing at a drawn airfield roll on the field's floor as on paving,
     /// while every other wheel meets it as the grass it is.
     ///
-    /// The floor under a drawn field's outline carries the terrain PhysicMaterial
+    /// The floor under a drawn field's outline carries the terrain PhysicsMaterial
     /// (<see cref="MapFixups"/>, <c>GroundAirfieldFloors</c>), so a wheel on it sinks and the gear of
     /// most aircraft breaks, as on the base game's grass. The base game's AI never rolls there: its
     /// airbases have a taxi network, and <c>AIPilotTaxiState</c> pathfinds along it. A custom airbase
@@ -111,12 +111,12 @@ namespace CustomMaps.Patches
 
         /// <summary>The material the game compares with the terrain's: the collider's own, except an
         /// airfield's floor under an AI aircraft taxiing or lining up, which is paving to it.</summary>
-        static PhysicMaterial MaterialUnderWheel(Collider collider, LandingGear gear)
+        static PhysicsMaterial MaterialUnderWheel(Collider collider, LandingGear gear)
         {
-            // A grounded floor carries exactly the terrain PhysicMaterial, so a wheel on anything
+            // A grounded floor carries exactly the terrain PhysicsMaterial, so a wheel on anything
             // else, the base game's paving and props included, leaves here with its own material
             // and without the pilot's state or the collider's parents being looked at.
-            PhysicMaterial material = collider.sharedMaterial;
+            PhysicsMaterial material = collider.sharedMaterial;
             if (material == null || material != MapFixups.TerrainPhysicMaterial || !TaxiingAI(GearAircraft(gear)))
                 return material;
 

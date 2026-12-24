@@ -73,7 +73,7 @@ namespace CustomMaps
         /// fingerprint is this one, so a game update that changes how the HUD picks its runway or draws
         /// the line turns the patch off rather than editing a method it no longer understands.
         /// </summary>
-        public const ulong VerifiedGameMethods = 0xD8D87C98C2D65919UL;
+        public const ulong VerifiedGameMethods = 0x11349EE28F1C3DEDUL;   // game 0.35.3, re-checked 2026-12-23
 
         /// <summary>
         /// What <see cref="VerifiedGameMethods"/> covers, each a method of <c>AirbaseOverlay</c> (no

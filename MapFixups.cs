@@ -26,7 +26,7 @@ namespace CustomMaps
         static readonly HashSet<string> _rejected = new HashSet<string>(StringComparer.Ordinal);
 
         static MapSettings _donor;
-        static PhysicMaterial _terrainPhysicMaterial;
+        static PhysicsMaterial _terrainPhysicMaterial;
         static Material[] _terrainMaterials;
         static Material _donorTerrainMaterial;
         static bool _donorResolved;
@@ -57,12 +57,12 @@ namespace CustomMaps
         /// whichever map is in the scene, and what it resolves from them is resolved once per
         /// session, so a map prepared after another was played is prepared the same.
         /// </summary>
-        public static void PrepareFor(MapSettingsManager manager, string mapName)
+        public static void PrepareFor(string mapName)
         {
-            if (manager == null || Plugin.Disabled) return;
+            if (Plugin.Disabled) return;
             if (BundleLoader.Maps.Count == 0) return;
 
-            ResolveDonor(manager);
+            ResolveDonor();
 
             foreach (LoadedMap map in BundleLoader.Maps)
             {
@@ -90,7 +90,8 @@ namespace CustomMaps
 
             MapManifest m = map.Manifest;
 
-            // MapSettingsManager.LoadMap calls SetActive(true) after instantiating, so
+            // MapScenes.Load calls SetActive(true) after instantiating (as MapSettingsManager.LoadMap did
+            // up to game 0.34), so
             // the shipped prefabs are stored inactive. Match that: an active prefab
             // would run every Awake on the instance before the game expects it to.
             root.SetActive(false);
@@ -119,11 +120,13 @@ namespace CustomMaps
             if (settings.ReflectionProbePoint == null)
                 settings.ReflectionProbePoint = root.transform;
 
-            // Airbases first, because they are the one thing on the map that has to be
-            // registered with the network table, and PrepareNetworkMap is what writes it.
+            // Airbases first: they are the map's network objects. Up to game 0.34 they were listed in a
+            // NetworkMap component here; from 0.35 they are scene objects, numbered on the instance when
+            // its scene is made (MapScenes.AssignSceneIds).
             List<Mirage.NetworkIdentity> networked = AirbaseBuilder.Build(root, map);
+            settings.MapDetails = map.Details;
+            Plugin.LogDebug($"{root.name}: {networked?.Count ?? 0} network object(s) built");
 
-            PrepareNetworkMap(settings, m, networked);
             int rebound = RebindTerrain(root, m.TerrainRoot);
 
             // The raised lakes' footprints and heights, read from their sheets, for the game's water
@@ -148,47 +151,8 @@ namespace CustomMaps
         }
 
         /// <summary>
-        /// <c>NetworkMap</c>, holding whatever on this map has to exist for both sides.
-        ///
-        /// <c>ServerSpawn</c> and <c>ClientRegister</c> walk <c>NetworkObjects</c>
-        /// registering <c>(MapPrefix &lt;&lt; 24) | index</c> as a <em>PrefabHash</em>,
-        /// which requires the server and every client to agree on index → object. For a
-        /// long time this shipped empty, and that was the right call while the map had
-        /// nothing networked on it: everything a mission places is spawned dynamically
-        /// through <c>ServerObjectManager</c> and never consults <c>NetworkMap</c>, so an
-        /// empty table removed a whole class of desync for free.
-        ///
-        /// Airbases change that. An <c>Airbase</c> is a <c>NetworkBehaviour</c> and cannot
-        /// work unregistered, so the table now carries them — and the agreement it needs
-        /// turns out to be cheap here for a reason that does not generalise to a hand-built
-        /// map: a custom map's version handshake is the SHA-256 of its own bundle, so two
-        /// machines that disagree about what is in it cannot be in the same game. Given
-        /// identical bundles and a fixed build order, both sides produce the same list.
-        /// </summary>
-        static void PrepareNetworkMap(MapSettings settings, MapManifest m,
-                                      List<Mirage.NetworkIdentity> networked)
-        {
-            NetworkMap network = settings.NetworkMap
-                                 ?? settings.GetComponentInChildren<NetworkMap>(true)
-                                 ?? settings.gameObject.AddComponent<NetworkMap>();
-
-            network.MapPrefix = m.MapPrefix;
-            network.NetworkObjects = networked != null && networked.Count > 0
-                ? networked.ToArray()
-                : Array.Empty<Mirage.NetworkIdentity>();
-
-            settings.NetworkMap = network;
-
-            // The index is the hash, so overflowing the 24-bit field would silently alias
-            // two objects onto one id.
-            if (network.NetworkObjects.Length > 0xFFFFFF)
-                Plugin.LogError($"{settings.name}: {network.NetworkObjects.Length} network objects is more " +
-                                "than the 24-bit index can address; the map will desync.");
-        }
-
-        /// <summary>
         /// Puts every terrain collider on the Statics layer and gives it the base
-        /// game's terrain PhysicMaterial.
+        /// game's terrain PhysicsMaterial.
         ///
         /// That material is the <em>only</em> thing that marks a mesh as terrain:
         /// <c>TerrainHeightMap.IsTerrain</c> compares <c>MeshCollider.sharedMaterial</c>
@@ -217,7 +181,7 @@ namespace CustomMaps
 
             foreach (MeshCollider collider in colliders)
             {
-                // Road ribbons must keep their null PhysicMaterial — that is the entire
+                // Road ribbons must keep their null PhysicsMaterial — that is the entire
                 // signal the vehicle job uses to grant on-road speed. They normally sit
                 // outside this scope anyway, but the fallback above widens it to the whole
                 // map when the terrain root cannot be found, and a warning nobody reads
@@ -246,25 +210,25 @@ namespace CustomMaps
                 Plugin.LogWarning($"{root.name}: moved {relayered} collider(s) to layer {PhysicsLayers.Statics} " +
                                   "(Statics) — the Unity project's Layers list does not match the game's");
 
-            Plugin.LogDebug($"{root.name}: {colliders.Length} MeshCollider(s), {rebound} rebound to the terrain PhysicMaterial" +
+            Plugin.LogDebug($"{root.name}: {colliders.Length} MeshCollider(s), {rebound} rebound to the terrain PhysicsMaterial" +
                             (skipped > 0 ? $", {skipped} road ribbon(s) left unmaterialised" : ""));
 
             int grounded = GroundAirfieldFloors(root);
             if (grounded > 0)
-                Plugin.LogInfo($"{grounded} airfield floor(s) given the terrain PhysicMaterial: the grass inside an " +
+                Plugin.LogInfo($"{grounded} airfield floor(s) given the terrain PhysicsMaterial: the grass inside an " +
                                "airfield is ground, where landing gear sinks and breaks as on the base game's grass");
 
             return rebound + grounded;
         }
 
         /// <summary>
-        /// Gives each airfield's floor the terrain PhysicMaterial, so that the grass inside a drawn
+        /// Gives each airfield's floor the terrain PhysicsMaterial, so that the grass inside a drawn
         /// airfield is grass to the game and not paving.
         ///
         /// NOMapForge lays under every drawn airfield's outline an invisible floor, a
         /// <c>MeshCollider</c> with no renderer, 1 cm over the ground, so that an aircraft in a
         /// hangar (<c>hangar_med</c> has no floor of its own) would not stand on the terrain. It
-        /// shipped with no PhysicMaterial, and under <see cref="AirfieldRoot"/> it kept none, so it
+        /// shipped with no PhysicsMaterial, and under <see cref="AirfieldRoot"/> it kept none, so it
         /// was paving over the whole field. <c>LandingGear.FixedUpdate</c> (decompiled) casts one line
         /// down from each strut and takes the first collider it meets; unless that collider's
         /// <c>sharedMaterial</c> is <c>GameAssets.i.terrainMaterial</c> the wheel is on tarmac.
@@ -523,12 +487,12 @@ namespace CustomMaps
         /// <c>terrainMaterials</c>, which both shipped maps leave empty. Put the collider
         /// on a parent and the renderers on LOD children — an entirely reasonable
         /// layout — and every renderer fails both tests. Colliders are correct, physics
-        /// is correct, the PhysicMaterial rebind reports 4/4, and there is simply no
+        /// is correct, the PhysicsMaterial rebind reports 4/4, and there is simply no
         /// grass, with nothing in any log to say why.
         /// </summary>
         static void ReportTerrainRecognition(MapSettings instance, TerrainHeightMap height)
         {
-            PhysicMaterial[] accepted = height.terrainPhysicMaterials;
+            PhysicsMaterial[] accepted = height.terrainPhysicMaterials;
             Material[] acceptedMaterials = height.terrainMaterials;
 
             int renderers = 0, recognised = 0;
@@ -547,17 +511,17 @@ namespace CustomMaps
             Plugin.LogWarning(
                 $"{instance.name}: none of its {renderers} MeshRenderer(s) are recognised as terrain, " +
                 "so no grass will render. TerrainHeightMap.IsTerrain requires a MeshCollider carrying the " +
-                "terrain PhysicMaterial on the SAME GameObject as the MeshRenderer (its only fallback is " +
+                "terrain PhysicsMaterial on the SAME GameObject as the MeshRenderer (its only fallback is " +
                 "TerrainHeightMap.terrainMaterials, which the base game leaves empty). A tile with its " +
                 "collider on a parent and its renderers on LOD children will fail this.");
         }
 
-        static bool IsTerrainRenderer(MeshRenderer renderer, PhysicMaterial[] physicMaterials, Material[] materials)
+        static bool IsTerrainRenderer(MeshRenderer renderer, PhysicsMaterial[] physicMaterials, Material[] materials)
         {
             if (renderer.TryGetComponent(out MeshCollider collider) && physicMaterials != null)
             {
-                PhysicMaterial own = collider.sharedMaterial;
-                foreach (PhysicMaterial candidate in physicMaterials)
+                PhysicsMaterial own = collider.sharedMaterial;
+                foreach (PhysicsMaterial candidate in physicMaterials)
                     if (own == candidate) return true;
             }
 
@@ -598,7 +562,7 @@ namespace CustomMaps
                     heightMap.height = new MinMax(heightMap.height.Min, heightMax);
 
                 // AutoFindRenderers walks AutoSearchRoot's children for MeshRenderers whose
-                // collider carries the terrain PhysicMaterial. Left at its default it
+                // collider carries the terrain PhysicsMaterial. Left at its default it
                 // searches its own transform and finds nothing.
                 heightMap.AutoSearchRoot = terrain != null ? terrain : instance.transform;
                 heightMap.AutoFindTerrain = true;
@@ -1133,7 +1097,7 @@ namespace CustomMaps
         /// Name of the map root's child holding the road ribbons.
         ///
         /// They live outside the terrain root on purpose: <see cref="RebindTerrain"/>
-        /// gives every MeshCollider beneath that root the terrain PhysicMaterial, and the
+        /// gives every MeshCollider beneath that root the terrain PhysicsMaterial, and the
         /// vehicle job reads on-road speed off exactly that comparison — so a ribbon
         /// under the terrain root would be silently turned back into a field.
         /// </summary>
@@ -1191,7 +1155,7 @@ namespace CustomMaps
         /// Name of the map root's child holding the airfield paving.
         ///
         /// Exempt from <see cref="RebindTerrain"/> for the same reason the road ribbons are:
-        /// a null PhysicMaterial is what grants a ground vehicle paved speed, and giving the
+        /// a null PhysicsMaterial is what grants a ground vehicle paved speed, and giving the
         /// tarmac the terrain material would make an apron behave like a ploughed field.
         ///
         /// Deliberately not <c>AirbaseBuilder.AirbaseRoot</c>. That child holds the borrowed
@@ -1704,20 +1668,9 @@ namespace CustomMaps
             Plugin.LogDebug(report.ToString().TrimEnd());
         }
 
-        /// <summary>Every shipped map's prefab.</summary>
-        public static IEnumerable<MapSettings> ShippedMaps()
-        {
-            MapSettingsManager manager = SceneSingleton<MapSettingsManager>.i;
-            if (manager?.Maps == null) yield break;
-
-            foreach (MapSettingsManager.Map entry in manager.Maps)
-            {
-                if (entry?.Details == null || entry.Prefab == null) continue;
-                if (MapIdentity.IdOf(entry.Details.PrefabName) != null) continue;
-
-                yield return entry.Prefab;
-            }
-        }
+        /// <summary>Every shipped map read this session: since game 0.35 the inactive copies
+        /// <see cref="DonorScenes"/> takes of the donor maps' scenes (Heartland and Ignus by default).</summary>
+        public static IEnumerable<MapSettings> ShippedMaps() => DonorScenes.All;
 
         /// <summary>
         /// Swaps placeholder materials for the base game's.
@@ -1788,6 +1741,82 @@ namespace CustomMaps
                                   "and rebuild the bundle.");
         }
 
+        /// <summary>Colour input on <c>Shader Graphs/TerrainShader2</c>, game 0.35's terrain shader.
+        /// Heartland is drawn there as 2x2 tiles, each with its own material and 2048² textures,
+        /// which <c>_divisions</c> and <c>_offset</c> place: tile x0y0 has 0.5 and (0, 0.5), x1y1 0.5
+        /// and (0.5, 1). A whole-map texture is one tile: 1 and (0, 1).</summary>
+        const string TileBasecolorProperty = "_tile_basecolor";
+
+        /// <summary>Ground cover on <c>TerrainShader2</c>. Game 0.35 kept grass, rock and the lush
+        /// layer ("layer1", Heartland's <c>terrain1_veg_*</c> with <c>lush1_macro_b</c>); the
+        /// ploughed-fields layer is gone, so a map's fields splat has nowhere to go.</summary>
+        static readonly (string Property, Func<MapManifest, string> Asset)[] TileSplatProperties =
+        {
+            ("_grass_splat", m => m.SplatGrass),
+            ("_rocky_splat", m => m.SplatRock),
+            ("_layer1_splat", m => m.SplatLush),
+        };
+
+        static Texture2D _flatNormal;
+
+        /// <summary>A normal map that bends nothing, in both of the ways Unity unpacks one (RGB, and
+        /// the AG of DXT5nm).</summary>
+        static Texture2D FlatNormal()
+        {
+            if (_flatNormal != null) return _flatNormal;
+            _flatNormal = new Texture2D(2, 2, TextureFormat.RGBA32, false, true)
+            {
+                name = "NOCustomMaps flat normal",
+                hideFlags = HideFlags.DontSave,
+            };
+            _flatNormal.SetPixels(new[] { new Color(0.5f, 0.5f, 1f, 1f), new Color(0.5f, 0.5f, 1f, 1f),
+                                          new Color(0.5f, 0.5f, 1f, 1f), new Color(0.5f, 0.5f, 1f, 1f) });
+            _flatNormal.Apply(false, true);
+            return _flatNormal;
+        }
+
+        /// <summary>
+        /// Game 0.35's terrain: gives the per-map copy of a donor tile's material the map's own
+        /// surface.
+        ///
+        /// Every tile input is Heartland's x0y0 quadrant otherwise, stretched over the whole map:
+        /// its colour, its relief shading (<c>_tile_normal</c>, <c>_tile_ao</c>), its ground cover,
+        /// its forest tint (<c>_veg_color</c>) and, new in 0.35, its snow (<c>_snowmask</c>). That
+        /// is what Nevada looked like on the first 0.35 test: green forest and snowfields on a desert.
+        /// A map ships one colour texture and the splats; the shading inputs are set to do nothing
+        /// (the mesh's own normals light it, as before), the snow is cleared and the vegetation takes
+        /// its colour from the map's own imagery. Textures are set to repeat so the tile offset works
+        /// whichever whole number the shader expects.
+        /// </summary>
+        static void ApplyTiledTerrain(GameObject root, Material terrain, LoadedMap map, Texture2D macro)
+        {
+            macro.wrapMode = TextureWrapMode.Repeat;
+            terrain.SetTexture(TileBasecolorProperty, macro);
+            if (terrain.HasProperty("_divisions")) terrain.SetFloat("_divisions", 1f);
+            if (terrain.HasProperty("_offset")) terrain.SetVector("_offset", new Vector4(0f, 1f, 0f, 0f));
+            if (terrain.HasProperty("_veg_color")) terrain.SetTexture("_veg_color", macro);
+            if (terrain.HasProperty("_snowmask")) terrain.SetTexture("_snowmask", Texture2D.blackTexture);
+            if (terrain.HasProperty("_tile_ao")) terrain.SetTexture("_tile_ao", Texture2D.whiteTexture);
+            if (terrain.HasProperty("_tile_normal")) terrain.SetTexture("_tile_normal", FlatNormal());
+
+            int replaced = 0, missing = 0;
+            foreach ((string property, Func<MapManifest, string> name) in TileSplatProperties)
+            {
+                if (!terrain.HasProperty(property)) continue;
+                string asset = name(map.Manifest);
+                Texture2D splat = string.IsNullOrEmpty(asset) ? null : map.Asset<Texture2D>(asset);
+                if (splat == null) { missing++; continue; }
+                splat.wrapMode = TextureWrapMode.Repeat;
+                terrain.SetTexture(property, splat);
+                replaced++;
+            }
+
+            Plugin.LogInfo($"{root.name}: terrain drawn with '{macro.name}' ({macro.width}x{macro.height}) on " +
+                           $"{terrain.shader?.name}, {replaced} ground-cover map(s) of its own" +
+                           (missing > 0 ? $", {missing} absent (those keep the donor's)" : "") +
+                           ", no snow, flat tile shading");
+        }
+
         static void BorrowMaterials(GameObject root, LoadedMap map)
         {
             Material terrain = ResolveDonorTerrainMaterial();
@@ -1810,6 +1839,17 @@ namespace CustomMaps
                                 $"'{macro.name}' ({macro.width}x{macro.height})");
 
                 OverrideGroundCover(root, terrain, map);
+            }
+            else if (macro != null && terrain.HasProperty(TileBasecolorProperty))
+            {
+                terrain = new Material(terrain) { name = $"{terrain.name}__{map.Manifest.MapId}" };
+                ApplyTiledTerrain(root, terrain, map, macro);
+            }
+            else if (macro != null)
+            {
+                Plugin.LogWarning($"{root.name}: the donor's terrain shader '{terrain.shader?.name}' has neither " +
+                                  $"{MacroBasecolorProperty} nor {TileBasecolorProperty}, so the terrain wears " +
+                                  $"{_donor?.name}'s imagery. The game's terrain shader changed again.");
             }
             else if (macro == null)
             {
@@ -2225,7 +2265,7 @@ namespace CustomMaps
 
         /// <summary>
         /// The donor's terrain material, identified the same way the game identifies
-        /// terrain: the renderer whose MeshCollider carries the terrain PhysicMaterial.
+        /// terrain: the renderer whose MeshCollider carries the terrain PhysicsMaterial.
         /// Matching by name would be a guess, and the shipped maps do not use an
         /// obvious one.
         /// </summary>
@@ -2264,7 +2304,7 @@ namespace CustomMaps
         /// <summary>
         /// The rendering layers of the donor's own terrain, found the way
         /// <see cref="ResolveDonorTerrainMaterial"/> finds its renderer (the MeshCollider
-        /// carrying the terrain PhysicMaterial), so a game update that moves the ground to other
+        /// carrying the terrain PhysicsMaterial), so a game update that moves the ground to other
         /// layers carries over. Falls back to <see cref="GroundRenderingLayers"/>; and since bit 1
         /// is what the scorch and crater decals need, a donor value without it still has 3
         /// added, with a warning, rather than leaving every crater off the map.
@@ -2374,58 +2414,32 @@ namespace CustomMaps
         /// configured donor. City buildings come from Ignus even when the terrain
         /// materials come from Heartland, and every shipped prefab is reachable from the
         /// manager regardless of which map is being played.</summary>
-        public static MapSettings ShippedMap(string prefabName)
-        {
-            MapSettingsManager manager = SceneSingleton<MapSettingsManager>.i;
-            if (manager?.Maps == null) return null;
+        public static MapSettings ShippedMap(string prefabName) => DonorScenes.Get(prefabName);
 
-            foreach (MapSettingsManager.Map entry in manager.Maps)
-            {
-                if (entry?.Details == null || entry.Prefab == null) continue;
-                if (string.Equals(entry.Details.PrefabName, prefabName, StringComparison.Ordinal))
-                    return entry.Prefab;
-            }
-
-            return null;
-        }
-
-        static void ResolveDonor(MapSettingsManager manager)
+        static void ResolveDonor()
         {
             if (_donorResolved) return;
             _donorResolved = true;
 
+            // The copies DonorScenes took of the shipped maps' scenes, before any custom map is
+            // prepared (MapScenes.Load). Up to game 0.34 these were the shipped prefabs themselves.
             string wanted = Plugin.DonorMap.Value;
-            MapSettingsManager.Map[] maps = manager.Maps;
+            _donor = DonorScenes.Get(wanted);
 
-            if (maps != null)
+            // Fall back to any shipped map read.
+            if (_donor == null)
             {
-                foreach (MapSettingsManager.Map entry in maps)
+                foreach (MapSettings copy in DonorScenes.All)
                 {
-                    if (entry?.Details == null || entry.Prefab == null) continue;
-                    if (string.Equals(entry.Details.PrefabName, wanted, StringComparison.Ordinal))
-                    {
-                        _donor = entry.Prefab;
-                        break;
-                    }
-                }
-
-                // Fall back to any shipped map — anything whose name is not one of ours.
-                if (_donor == null)
-                {
-                    foreach (MapSettingsManager.Map entry in maps)
-                    {
-                        if (entry?.Details == null || entry.Prefab == null) continue;
-                        if (MapIdentity.IdOf(entry.Details.PrefabName) != null) continue;
-                        _donor = entry.Prefab;
-                        Plugin.LogWarning($"donor map '{wanted}' not found, using '{entry.Details.PrefabName}'");
-                        break;
-                    }
+                    _donor = copy;
+                    Plugin.LogWarning($"donor map '{wanted}' not found, using '{copy.name}'");
+                    break;
                 }
             }
 
             if (_donor == null)
             {
-                Plugin.LogError("no shipped map found to borrow the terrain PhysicMaterial and faction music from. " +
+                Plugin.LogError("no shipped map found to borrow the terrain PhysicsMaterial and faction music from. " +
                                 "Custom maps will load without grass, trees or music.");
                 return;
             }
@@ -2437,7 +2451,7 @@ namespace CustomMaps
         }
 
         /// <summary>
-        /// Finds the terrain PhysicMaterial the game itself tests against.
+        /// Finds the terrain PhysicsMaterial the game itself tests against.
         ///
         /// <c>TerrainHeightMap</c> is a <c>SceneSingleton</c>, but each shipped map
         /// carries its own instance (on the map prefab's <c>DetailRenderer_Base</c>),
@@ -2462,7 +2476,7 @@ namespace CustomMaps
 
             if (source == null)
             {
-                Plugin.LogWarning("no TerrainHeightMap with a terrain PhysicMaterial found — " +
+                Plugin.LogWarning("no TerrainHeightMap with a terrain PhysicsMaterial found — " +
                                   "custom terrain will not grow grass or trees");
                 return;
             }
@@ -2473,7 +2487,7 @@ namespace CustomMaps
         }
 
         /// <summary>Exposed for diagnostics.</summary>
-        public static PhysicMaterial TerrainPhysicMaterial => _terrainPhysicMaterial;
+        public static PhysicsMaterial TerrainPhysicMaterial => _terrainPhysicMaterial;
         public static MapSettings Donor => _donor;
     }
 }

@@ -359,5 +359,62 @@ namespace CustomMaps.Tests
             Assert.Equal(-1, TerrainEnvelope.ChooseLandingEnd(new[] { 5f }, new[] { 100f }, 1, -1, 5500f));
             Assert.Equal(3, TerrainEnvelope.ChooseLandingEnd(new[] { 5f }, new[] { 100f }, 1, 3, 5500f));
         }
+
+        // Game 0.35's TerrainWaypoint gives back the climb to the point it cleared, before the hold. Over open
+        // ground the waypoint is the game's own aim, so the climb is the game's: the ground there plus one metre,
+        // less the aircraft's height.
+        [Fact]
+        public void TheClimbGivenBackIsTheGamesOwnOverOpenGround()
+        {
+            float altitude = 1000f, lookAhead = 600f, ground = 900f, hold = 150f;
+            float angle = TerrainEnvelope.WaypointAngle(TerrainEnvelope.FollowAngle(altitude, lookAhead, ground, hold), float.NegativeInfinity);
+            float waypointY = altitude + lookAhead * (float)Math.Tan(angle);
+
+            Assert.Equal(ground + 1f - altitude, TerrainEnvelope.AltitudeChange(waypointY, altitude, hold), 2);
+        }
+
+        // A ridge the envelope lifts the waypoint over shows as a steeper climb, which the game's callers read
+        // as a gradient: over 0.1, a slow aircraft flies round instead of over.
+        [Fact]
+        public void ARidgeTheEnvelopeClearsShowsAsTheSteeperClimb()
+        {
+            float altitude = 1000f, lookAhead = 600f, hold = 150f;
+            float follow = TerrainEnvelope.FollowAngle(altitude, lookAhead, 900f, hold);
+            float envelope = (float)Math.Atan2(180f, lookAhead);
+            float angle = TerrainEnvelope.WaypointAngle(follow, envelope);
+            float change = TerrainEnvelope.AltitudeChange(altitude + lookAhead * (float)Math.Tan(angle), altitude, hold);
+
+            Assert.Equal(30f, change, 2);
+            Assert.True(change / lookAhead < 0.1f);
+            Assert.True(TerrainEnvelope.AltitudeChange(altitude + 300f, altitude, hold) / lookAhead > 0.1f);
+        }
+
+        [Fact]
+        public void NoNumberGivesNoClimb()
+        {
+            Assert.Equal(0f, TerrainEnvelope.AltitudeChange(float.NaN, 1000f, 150f));
+            Assert.Equal(0f, TerrainEnvelope.AltitudeChange(1200f, float.PositiveInfinity, 150f));
+            Assert.Equal(0f, TerrainEnvelope.AltitudeChange(1200f, 1000f, float.NaN));
+        }
+
+        /// <summary>
+        /// The game's <c>Autopilot.TerrainWaypoint</c>, read from its DLL, is the one the replacement was
+        /// checked against (<see cref="TerrainEnvelope.VerifiedWaypointMethod"/>). After a game update that
+        /// changes it this fails until someone has checked the replacement again; it passes without checking
+        /// anything where the game's DLL is not found.
+        /// </summary>
+        [Fact]
+        public void TheInstalledGameHasTheTerrainWaypointThisWasCheckedAgainst()
+        {
+            string dll = IlFingerprintTests.GameAssembly();
+            if (dll == null) return;
+
+            string[] m = TerrainEnvelope.WaypointMethod;
+            ulong print = IlFingerprintTests.GameMethodPrint(dll, m[0], m[1], m[2]);
+            Assert.True(print == TerrainEnvelope.VerifiedWaypointMethod,
+                $"The game's Autopilot.TerrainWaypoint has changed (fingerprint 0x{print:X16}UL). Decompile it, check " +
+                "AITerrain.Waypoint still gives back what it does (the point, the ground's normal, the climb), then set " +
+                "TerrainEnvelope.VerifiedWaypointMethod to that value.");
+        }
     }
 }

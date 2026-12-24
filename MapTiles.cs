@@ -51,7 +51,7 @@ namespace CustomMaps
         /// fingerprint is this one, so a game update that changes how the panel binds, selects or creates
         /// leaves the panel as the game has it.
         /// </summary>
-        public const ulong VerifiedGameMethods = 0x5DEE66F72F1CEC1CUL;
+        public const ulong VerifiedGameMethods = 0x2F8060815E64A3B8UL;   // game 0.35.3 (MapLoader.i, JsonKey), re-checked 2026-12-23
 
         /// <summary>
         /// What <see cref="VerifiedGameMethods"/> covers, as namespace, type and method, each

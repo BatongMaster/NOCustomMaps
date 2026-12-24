@@ -227,6 +227,13 @@ namespace CustomMaps
         /// <summary>A lake's footprint, in square metres.</summary>
         public double Area(int lake) => _lakes[lake].Area;
 
+        /// <summary>The box around a lake's footprint, in the map's own coordinates.</summary>
+        public void Bounds(int lake, out float minX, out float minZ, out float maxX, out float maxZ)
+        {
+            Lake l = _lakes[lake];
+            minX = l.MinX; minZ = l.MinZ; maxX = l.MaxX; maxZ = l.MaxZ;
+        }
+
         /// <summary>How many triangles a lake's footprint is made of.</summary>
         public int Triangles(int lake) => _lakes[lake].Corners.Length / 6;
 

@@ -26,7 +26,7 @@ namespace CustomMaps
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.javoski.custommaps";
-        public const string Version = "1.4.2";
+        public const string Version = "1.5.1";
 
         internal static Plugin Instance { get; private set; }
         static ManualLogSource _log;
@@ -175,7 +175,7 @@ namespace CustomMaps
             DonorMap = Config.Bind(
                 "Advanced", "DonorMap", "Terrain1",
                 "PrefabName of the shipped map to copy base-game assets from — the terrain " +
-                "PhysicMaterial that TerrainHeightMap and TerrainScatter test against, and the " +
+                "PhysicsMaterial that TerrainHeightMap and TerrainScatter test against, and the " +
                 "faction music array. 'Terrain1' is Heartland, 'Terrain_naval' is Ignus Archipelago.");
 
             NewMissionTileCopies = Config.Bind(
@@ -297,11 +297,15 @@ namespace CustomMaps
             bool ok = true;
 
             // The join path. Without these a custom map cannot load at all.
-            ok &= Method(typeof(MapLoader), nameof(MapLoader.CanLoad), critical: true);
-            ok &= Method(typeof(MapLoader), nameof(MapLoader.Load), critical: true);
+            // Game 0.35: maps are scenes; MapLoader resolves keys (TryResolveKey) and loads a map's
+            // additive scene through TryLoadScene, which MapScenes answers for a custom map.
+            ok &= Method(typeof(MapLoader), nameof(MapLoader.TryResolveKey), critical: true);
+            ok &= Method(typeof(MapLoader), "TryLoadScene", critical: true);
+            ok &= Method(typeof(MapLoader), "AfterLoad", critical: true);
             ok &= Field(typeof(MapLoader), nameof(MapLoader.Maps), critical: true);
-            ok &= Method(typeof(MapSettingsManager), nameof(MapSettingsManager.EnableMap), critical: true);
-            ok &= Field(typeof(MapSettingsManager), nameof(MapSettingsManager.Maps), critical: true);
+            ok &= Field(typeof(MapDetails), nameof(MapDetails.AdditiveScene), critical: true);
+            ok &= Field(typeof(Mirage.NetworkIdentity), "_sceneId", critical: true);
+            ok &= Field(typeof(Mirage.NetworkIdentity), "_hasSpawned", critical: true);
 
             // The BattlefieldGrid fix. Without it two thirds of a 143 km map collapses
             // into the border cells of a grid sized for an 82 km one.
@@ -309,7 +313,6 @@ namespace CustomMaps
             ok &= Method(typeof(BattlefieldGrid), nameof(BattlefieldGrid.GenerateGrid), critical: true);
 
             // Degradations, not failures.
-            Method(typeof(MapLoader), nameof(MapLoader.TryGetMapName), critical: false);
             Method(typeof(MissionPicker), nameof(MissionPicker.SelectMission), critical: false);
             Method(typeof(NuclearOption.MissionEditorScripts.MissionEditorLoadMenuV2),
                    nameof(NuclearOption.MissionEditorScripts.MissionEditorLoadMenuV2.SelectMission), critical: false);
@@ -356,7 +359,7 @@ namespace CustomMaps
             Type mapButton = typeof(NuclearOption.MissionEditorScripts.NewMissionMapButton);
             foreach (string[] method in MapTiles.GameMethods)
                 Method(method[1] == mapButton.Name ? mapButton : newMenu, method[2], critical: false);
-            foreach (string field in new[] { "mapLoader", "mapButtons", "selectedMap" })
+            foreach (string field in new[] { "mapButtons", "selectedMap" })   // 0.35 dropped mapLoader for MapLoader.i
                 Field(newMenu, field, critical: false);
             foreach (string field in new[] { "mapDetails", "text", "image", "button" })
                 Field(mapButton, field, critical: false);
@@ -419,7 +422,7 @@ namespace CustomMaps
             // Registration and the BattlefieldGrid fix. Without these a custom map
             // either does not appear or loads into a grid sized for the wrong map.
             ok &= Patch(harmony, typeof(Patches.MapLoaderPatches), critical: true);
-            ok &= Patch(harmony, typeof(Patches.EnableMapPatch), critical: true);
+            ok &= Patch(harmony, typeof(Patches.TryLoadScenePatch), critical: true);
             ok &= Patch(harmony, typeof(Patches.ApplyMapSettingsPatch), critical: true);
 
             // Nothing hooks FactionHQ.AddAirbase any more. The plugin used to stand six hangars

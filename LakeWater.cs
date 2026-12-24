@@ -403,10 +403,23 @@ namespace CustomMaps
             _frameOwner = instance.gameObject;
             instance.gameObject.AddComponent<LakeWaterAnchor>();
 
-            string line = $"lake water: {map.Details.MapName} ({map.PrefabName}) has {surfaces.Count} raised lake(s); " +
+            // Game 0.35's own water: boxes the game checks wherever it asks WaterManager about water.
+            string blocks;
+            try
+            {
+                int made = LakeWaterBlocks.Build(root, surfaces, out float cell);
+                blocks = $"{made} water block(s), {cell:0} m grid";
+            }
+            catch (Exception e)
+            {
+                blocks = $"no water blocks ({e.GetType().Name}: {e.Message})";
+                Plugin.LogWarning($"lake water: {map.Details.MapName}: the lakes could not be made game water: {e}");
+            }
+
+            string line = $"lake water: {map.Details.MapName} ({map.PrefabName}) has {surfaces.Count} raised lake(s) as {blocks}; " +
                           $"the sea's water rules apply in them ({Patches.LakeWaterPatches.Summary})";
             if (Patches.LakeWaterPatches.AllApplied) Plugin.LogInfo(line);
-            else Plugin.LogWarning($"{line}; what is not patched treats them as dry, as the warnings at start-up name");
+            else Plugin.LogInfo($"{line}; methods the old patches no longer fit use the water blocks instead");
         }
 
         /// <summary>
