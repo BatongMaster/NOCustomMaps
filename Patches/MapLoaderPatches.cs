@@ -1,68 +1,82 @@
+using System;
+using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using NuclearOption.SceneLoading;
+using UnityEngine.SceneManagement;
 
 namespace CustomMaps.Patches
 {
     /// <summary>
     /// Keeps <c>MapLoader.Maps</c> populated, from whichever entry point comes first.
     ///
-    /// A prefix on every consumer rather than a hook on some lifecycle method,
-    /// because there is no lifecycle method that is guaranteed to run in all three
-    /// contexts that matter: a client at the main menu, a listen server, and a
-    /// headless dedicated server — which never loads the main menu at all. That last
-    /// case is why NOMapLoader, which injects from a <c>MainMenu.Start</c> postfix,
-    /// cannot host a custom map: the server's <c>CanLoad</c> returns false and every
-    /// joining client is disconnected.
+    /// A prefix on every consumer rather than a hook on one lifecycle method, because there is no
+    /// lifecycle method that is guaranteed to run after every bundle has registered in all three
+    /// contexts that matter: a client at the main menu, a listen server, and a headless dedicated
+    /// server, which never loads the main menu at all. <c>MapRegistrar.Ensure</c> is idempotent and
+    /// returns immediately when there is nothing to add.
     ///
-    /// <c>MapRegistrar.Ensure</c> is idempotent and returns immediately when there is
-    /// nothing to add, so the cost on the steady-state path is a list scan.
+    /// Game 0.35: <c>MapLoader</c> is a resource loaded once (<c>MapLoader.i</c>, set up in its
+    /// private static <c>AfterLoad</c>); every lookup of a mission's map goes through
+    /// <c>TryResolveKey</c> (which replaced <c>CanLoad</c> and <c>TryGetMapName</c>), and
+    /// <c>Load(MapKey)</c> goes through it too.
     /// </summary>
     [HarmonyPatch(typeof(MapLoader))]
     internal static class MapLoaderPatches
     {
-        [HarmonyPrefix]
-        [HarmonyPatch(nameof(MapLoader.CanLoad))]
-        static void CanLoad_Prefix(MapLoader __instance) => MapRegistrar.Ensure(__instance);
+        [HarmonyPostfix]
+        [HarmonyPatch("AfterLoad")]
+        static void AfterLoad_Postfix(MapLoader instance) => MapRegistrar.Ensure(instance);
 
-        /// <summary>Runs on the host before it advertises the lobby's map name.</summary>
+        /// <summary>Runs for every key the game resolves: a mission picked, a lobby made or joined, the
+        /// server's <c>LoadMapMessage</c> on a client, the dedicated server's map name.</summary>
         [HarmonyPrefix]
-        [HarmonyPatch(nameof(MapLoader.TryGetMapName))]
-        static void TryGetMapName_Prefix(MapLoader __instance) => MapRegistrar.Ensure(__instance);
+        [HarmonyPatch(nameof(MapLoader.TryResolveKey))]
+        static void TryResolveKey_Prefix(MapLoader __instance) => MapRegistrar.Ensure(__instance);
 
-        /// <summary>Runs on the server before the scene load and on the client when it
-        /// handles <c>LoadMapMessage</c>.</summary>
         [HarmonyPrefix]
-        [HarmonyPatch(nameof(MapLoader.Load))]
+        [HarmonyPatch(nameof(MapLoader.Load), typeof(MapKey), typeof(IProgress<float>), typeof(LoadingFade?))]
         static void Load_Prefix(MapLoader __instance) => MapRegistrar.Ensure(__instance);
+    }
+
+    /// <summary>
+    /// Answers <c>MapLoader.TryLoadScene</c> for a custom map's marker scene path with a scene made from
+    /// the map's prefab (<see cref="MapScenes.Load"/>). Any other path goes to the game.
+    ///
+    /// <c>TryLoadScene</c> is a private static async method; a prefix on its stub runs before its state
+    /// machine starts, so returning false with <c>__result</c> set replaces the whole load.
+    /// </summary>
+    [HarmonyPatch(typeof(MapLoader), "TryLoadScene")]
+    internal static class TryLoadScenePatch
+    {
+        // __0 is the scene path, __2 the progress, by position as elsewhere.
+        static bool Prefix(string __0, IProgress<float> __2, ref UniTask<(bool, Scene)> __result)
+        {
+            if (!MapScenes.IsMarker(__0)) return true;
+            __result = MapScenes.Load(__0, __2);
+            return false;
+        }
     }
 
     /// <summary>
     /// Explains a failed map lookup instead of letting it become a silent kick.
     ///
-    /// When a client cannot resolve the server's map, <c>ClientLoadScene</c> logs
-    /// <c>Load {key} failed with result=InvalidKey</c> to the console and calls
-    /// <c>Client.Disconnect()</c> — the player is dropped to the menu with nothing on
-    /// screen. Since a custom map's name embeds its bundle hash, we can tell "you do
-    /// not have this map" from "you have a different build of it", which are very
-    /// different problems for whoever is trying to join.
+    /// When a client cannot resolve the server's map, <c>MapLoader.Load</c> logs
+    /// <c>Failed to find map for key</c> and the client is dropped to the menu with nothing on screen.
+    /// Since a custom map's name embeds its bundle hash, we can tell "you do not have this map" from
+    /// "you have a different build of it", which are very different problems for whoever is trying to
+    /// join.
     ///
-    /// Separate from <see cref="MapLoaderPatches"/> on purpose: this is a nicety, and
-    /// it must not be able to take the join path down with it if it fails to apply.
-    /// It can only help a modded client; a vanilla one does not run this code.
+    /// Separate from <see cref="MapLoaderPatches"/> on purpose: this is a nicety, and it must not be
+    /// able to take the join path down with it if it fails to apply.
     /// </summary>
-    [HarmonyPatch(typeof(MapLoader), nameof(MapLoader.CanLoad))]
+    [HarmonyPatch(typeof(MapLoader), nameof(MapLoader.TryResolveKey))]
     internal static class JoinFailurePatch
     {
-        // __0 is the first argument by position, not by name.
-        //
-        // Harmony injects named parameters by matching the *original method's*
-        // parameter names, and this game is not consistent about them:
-        // Load(MapKey mapKey) but CanLoad(MapKey key) and TryGetMapName(MapKey key, ...).
-        // Guessing wrong throws at patch time, so positional injection is used here —
-        // it also survives a rename in a future game update, which a name cannot.
+        // __0 is the first argument by position, not by name: the game is not consistent about
+        // parameter names, and a wrong guess throws at patch time.
         static void Postfix(MapKey __0, bool __result)
         {
-            if (__result || __0.Type != MapKey.KeyType.GameWorldPrefab) return;
+            if (__result) return;
 
             string wantedId = MapIdentity.IdOf(__0.Path);
             if (wantedId == null) return;                     // not one of ours

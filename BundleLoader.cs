@@ -47,7 +47,9 @@ namespace CustomMaps
         bool _resolveFailed;
 
         /// <summary>The registered name, which embeds the bundle hash. See <see cref="MapIdentity"/>.</summary>
-        public string PrefabName => Details != null ? Details.PrefabName : null;
+        /// Since game 0.35 it is the path of the map's <c>MapDetails.JsonKey</c>, which is what a mission saves
+        /// and matches on; it used to be <c>MapDetails.PrefabName</c>, which 0.35 removed.
+        public string PrefabName => Details != null ? Details.JsonKey.Path : null;
 
         /// <summary>
         /// Starts deserialising the map's root prefab on Unity's loading thread. Only the first call
@@ -349,6 +351,16 @@ namespace CustomMaps
 
             int index = WarmUpPolicy.ForLobby(mapName, names);
             if (index >= 0) maps[index].BeginWarmUp(reason);
+        }
+
+        /// <summary>The registered map whose key is exactly <paramref name="prefabName"/>, or null.</summary>
+        internal static LoadedMap Find(string prefabName)
+        {
+            if (prefabName == null) return null;
+            foreach (LoadedMap map in _maps)
+                if (string.Equals(map.PrefabName, prefabName, StringComparison.Ordinal))
+                    return map;
+            return null;
         }
 
         /// <summary>The installed map the key <paramref name="prefabName"/> names if its warm-up is
@@ -710,13 +722,22 @@ namespace CustomMaps
             }
 
             map.Details = ScriptableObject.CreateInstance<MapDetails>();
-            map.Details.PrefabName = map.Manifest.PrefabNameFor(map.ContentHash);
+            string prefabName = map.Manifest.PrefabNameFor(map.ContentHash);
+            // Game 0.35 loads a map as two scenes: the shared GameWorld scene (RootScene, filled in by
+            // MapRegistrar from a shipped map, since it is only known once MapLoader is) and the map's own
+            // scene (AdditiveScene). A custom map has no scene in the build, so its AdditiveScene is a
+            // marker that MapScenes recognises in MapLoader.TryLoadScene and answers with a scene made
+            // from the prefab. Missions save and match the key's Path, exactly as before.
+#pragma warning disable CS0618 // MapKey.KeyType is marked "currently unused" in 0.35; the type saved in mission files
+            map.Details.JsonKey = MapKey.GameWorldPrefab(prefabName);
+#pragma warning restore CS0618
+            map.Details.AdditiveScene = MapScenes.MarkerFor(prefabName);
             map.Details.MapName = map.Manifest.DisplayName;
             // The tag a mission uploaded to the workshop is given for its map, and the one the mission
             // picker files its missions under; without one the game refuses to upload any mission made on
             // this map. See WorkshopTags.
             map.Details.WorkshopTag = WorkshopTags.MapTag(map.Manifest.DisplayName);
-            string mapId = MapIdentity.IdOf(map.Details.PrefabName);
+            string mapId = MapIdentity.IdOf(prefabName);
             map.Details.TagColor = WorkshopTags.TryTagColor(map.Manifest.TagColor, mapId, out byte red, out byte green, out byte blue)
                 ? new Color32(red, green, blue, 255)
                 : Color.HSVToRGB(WorkshopTags.TagHue(mapId), MissionTag.SATURATION, MissionTag.BRIGHTNESS);
@@ -733,7 +754,7 @@ namespace CustomMaps
 
             _maps.Add(map);
 
-            Plugin.LogInfo($"{Path.GetFileName(map.File)} -> {map.Details.PrefabName} " +
+            Plugin.LogInfo($"{Path.GetFileName(map.File)} -> {prefabName} " +
                            $"(\"{map.Details.MapName}\", {map.Manifest.MapSizeX:0}x{map.Manifest.MapSizeY:0} m, {map.Format})");
             Plugin.LogDebug(job.Packed
                 ? $"  identity={map.ContentHash} (from the .nomapz header: the SHA-256 of the .nomap of this build)"

@@ -257,7 +257,7 @@ namespace CustomMaps
         /// <summary>
         /// True when the donor has a collider that is on and solid, which every donor the game
         /// ships has: one non-convex MeshCollider of its own render mesh on layer <c>Statics</c>
-        /// with no PhysicMaterial. The box keeps the layer and the empty material; a donor that
+        /// with no PhysicsMaterial. The box keeps the layer and the empty material; a donor that
         /// one day differs is logged, because a merged collider cannot carry it.
         /// </summary>
         static bool HasSolidCollider(GameObject donor, string name)

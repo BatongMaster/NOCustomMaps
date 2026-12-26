@@ -24,7 +24,7 @@ namespace CustomMaps.Patches
     ///
     /// <para><b>What is copied and what is not.</b> A prefix replaces the whole method, so it repeats the
     /// method's opening step for step, calling the game's own helpers for it: clearing the junctions
-    /// (<c>ClearPathfindingData</c>), the nearest road or junction to each end (<c>TryGetNearestRoad</c>,
+    /// (<c>ClearPathfindingData</c>), the nearest road or junction to each end (<c>TryGetRoadOn</c>, 0.34's <c>TryGetNearestRoad</c>,
     /// <c>TryFindNearestNode</c>), the start's <c>dist</c> of 0 and the <c>NoRoadNearTarget</c> test. Only
     /// the loop is the heap's. The prefix leaves <c>results</c> and the result as the game's method would,
     /// and every junction's <c>dist</c> and <c>parent</c> as the game's loop leaves them for some order of
@@ -292,7 +292,7 @@ namespace CustomMaps.Patches
 
             network.ClearPathfindingData();
 
-            if (network.TryGetNearestRoad(startPos, out Road nearestRoad))
+            if (network.TryGetRoadOn(startPos, out Road nearestRoad))
             {
                 if (nearestRoad.startNode == null || nearestRoad.endNode == null) return false;
                 float toStart = FastMath.SquareDistance(startPos, nearestRoad.startNode.position);
@@ -308,7 +308,7 @@ namespace CustomMaps.Patches
             start.dist = 0f;
 
             float range = float.MaxValue;
-            if (network.TryGetNearestRoad(targetPos, out Road targetRoad))
+            if (network.TryGetRoadOn(targetPos, out Road targetRoad))
             {
                 if (targetRoad.startNode == null || targetRoad.endNode == null) return false;
                 float toStart = FastMath.SquareDistance(targetPos, targetRoad.startNode.position);

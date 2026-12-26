@@ -16,8 +16,15 @@ namespace CustomMaps.Patches
         static readonly Type[] HeloAim = { typeof(GlobalPosition), typeof(float), typeof(Vector3), typeof(Vector3), typeof(bool) };
         static readonly Type[] Boresight = { typeof(GlobalPosition), typeof(float) };
 
+        // Game 0.35 added two outputs: the ground's normal at the point and the climb to it.
         internal static readonly MethodInfo TerrainWaypoint = AccessTools.DeclaredMethod(typeof(Autopilot), "TerrainWaypoint",
-            new[] { typeof(Vector3), typeof(float), typeof(float) });
+            new[] { typeof(Vector3), typeof(float), typeof(float), typeof(Vector3).MakeByRefType(), typeof(float).MakeByRefType() });
+
+        /// <summary>True when the game's <c>Autopilot.TerrainWaypoint</c> is the one the replacement was
+        /// checked against (<see cref="TerrainEnvelope.VerifiedWaypointMethod"/>); read once.</summary>
+        internal static readonly bool WaypointVerified = Verified(TerrainWaypoint, TerrainEnvelope.VerifiedWaypointMethod,
+            "terrain-following waypoint (Autopilot.TerrainWaypoint)",
+            "AI aircraft on custom maps aim at the game's own one point ahead");
 
         internal static readonly MethodInfo PlaneAim = AccessTools.DeclaredMethod(typeof(AutopilotPlane), "AutoAim",
             new[] { typeof(GlobalPosition), typeof(bool), typeof(bool), typeof(bool), typeof(float), typeof(float), typeof(bool), typeof(float), typeof(Vector3) });
@@ -57,6 +64,27 @@ namespace CustomMaps.Patches
         }
 
         internal static bool Returns(MethodInfo method, Type type) => method != null && method.ReturnType == type;
+
+        static bool Verified(MethodInfo method, ulong verified, string what, string otherwise)
+        {
+            if (method == null)
+            {
+                Plugin.LogWarning($"the game has no {what} with the parameters this build of Custom Maps knows; {otherwise}");
+                return false;
+            }
+            try
+            {
+                ulong print = IlFingerprint.OfLoadedMethod(method);
+                if (print == verified) return true;
+                Plugin.LogWarning($"the game's {what} (fingerprint {print:X16}) is not the one this build of Custom Maps " +
+                                  $"was checked against; {otherwise}");
+            }
+            catch (Exception e)
+            {
+                Plugin.LogWarning($"the game's {what} could not be checked ({e.Message}); {otherwise}");
+            }
+            return false;
+        }
     }
 
     /// <summary>Tells <see cref="AITerrain"/> which map is in play. A postfix of its own on
@@ -88,17 +116,21 @@ namespace CustomMaps.Patches
 
         static MethodBase TargetMethod() => AITerrainMembers.TerrainWaypoint;
 
-        static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.Returns(AITerrainMembers.TerrainWaypoint, typeof(GlobalPosition));
+        static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.Returns(AITerrainMembers.TerrainWaypoint, typeof(GlobalPosition))
+                                 && AITerrainMembers.WaypointVerified;
 
         static bool Prefix(Autopilot __instance, Vector3 direction, float altitudeTarget, float lookAheadDistance,
-                           ref GlobalPosition __result)
+                           ref Vector3 terrainNormal, ref float altitudeChange, ref GlobalPosition __result)
         {
             if (!AITerrainSwitch.Active || __instance == null || AITerrain.Faulted(Part)) return true;
             try
             {
-                if (!AITerrain.Waypoint(__instance, direction, altitudeTarget, lookAheadDistance, out GlobalPosition waypoint))
+                if (!AITerrain.Waypoint(__instance, direction, altitudeTarget, lookAheadDistance, out GlobalPosition waypoint,
+                                        out Vector3 normal, out float change))
                     return true;
                 __result = waypoint;
+                terrainNormal = normal;
+                altitudeChange = change;
                 return false;
             }
             catch (Exception e)
@@ -131,7 +163,7 @@ namespace CustomMaps.Patches
         static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.PlaneAim != null
             && AccessTools.Field(typeof(AircraftParameters), "aircraftGLimit") != null;
 
-        static void Prefix(AutopilotPlane __instance, ref GlobalPosition destination, bool ignoreCollisions, bool runwayAlign,
+        static void Prefix(AutopilotPlane __instance, [HarmonyArgument(0)] ref GlobalPosition destination, bool ignoreCollisions, bool runwayAlign,
                            bool followTerrain)
         {
             if (!AITerrainSwitch.Active || followTerrain || runwayAlign || __instance == null || AITerrain.Faulted(Part)) return;
@@ -232,7 +264,7 @@ namespace CustomMaps.Patches
 
         static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.HelicopterAim != null;
 
-        static void Prefix(AutopilotHelo __instance, ref GlobalPosition destination, ref float altitudeHold, bool followTerrain)
+        static void Prefix(AutopilotHelo __instance, [HarmonyArgument(0)] ref GlobalPosition destination, ref float altitudeHold, bool followTerrain)
         {
             if (!AITerrainSwitch.Active || __instance == null || AITerrain.Faulted(Part)) return;
             try
@@ -286,7 +318,7 @@ namespace CustomMaps.Patches
 
         static bool Prepare() => AITerrainMembers.Common && AITerrainMembers.TiltrotorAim != null;
 
-        static void Prefix(AutopilotTiltwing __instance, GlobalPosition destination, ref float altitudeHold, bool followTerrain)
+        static void Prefix(AutopilotTiltwing __instance, [HarmonyArgument(0)] GlobalPosition destination, ref float altitudeHold, bool followTerrain)
         {
             if (!AITerrainSwitch.Active || __instance == null || AITerrain.Faulted(Part)) return;
             try

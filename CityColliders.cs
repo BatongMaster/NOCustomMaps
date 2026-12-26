@@ -39,7 +39,7 @@ namespace CustomMaps
     /// (<c>PathfindingAgent.RaycastTerrain</c>), so one given in a courtyard aims at the roof.
     ///
     /// Everything the game reads off a building's hit is the same: layer <c>Statics</c>, no
-    /// PhysicMaterial (so it is "not terrain"), no Rigidbody and nothing damageable, as the clones
+    /// PhysicsMaterial (so it is "not terrain"), no Rigidbody and nothing damageable, as the clones
     /// had once <c>MapBuilding</c> was stripped.
     ///
     /// Colliders stay on everywhere. A host simulates hits far from its own camera, a dedicated
@@ -94,7 +94,7 @@ namespace CustomMaps
                 holder.transform.SetParent(root, worldPositionStays: false);
                 holder.transform.localPosition = new Vector3(cell.OriginX, 0f, cell.OriginZ);
 
-                // Static, solid, no PhysicMaterial: what the donors' own colliders were.
+                // Static, solid, no PhysicsMaterial: what the donors' own colliders were.
                 holder.AddComponent<MeshCollider>().sharedMesh = meshes[i];
             }
 

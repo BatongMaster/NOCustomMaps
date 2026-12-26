@@ -12,7 +12,9 @@ namespace CustomMaps
     ///  - <c>Autopilot.TerrainWaypoint</c>, which aims a terrain-following aircraft at one point a
     ///    few seconds ahead: one vertical line-cast there, then up to six raises of 30 m, 60 m and
     ///    so on (630 m in all) while that point cannot see the aircraft. A ridge between the two
-    ///    that stands higher than that above the far ground is never seen.
+    ///    that stands higher than that above the far ground is never seen. (Game 0.35: up to seven
+    ///    raises of 30 m x n squared, and it also gives back the ground's normal there and the climb,
+    ///    which its callers use to fly round steep ground.)
     ///  - <c>TerrainWarningSystem.CheckTerrain</c>, a line-cast along the velocity five seconds
     ///    long, whose urgency drops to nothing the moment the line clears.
     ///
@@ -134,6 +136,29 @@ namespace CustomMaps
             if (!Finite(a)) return 0f;
             return Math.Min(Math.Max(a, -MaxAngle), MaxAngle);
         }
+
+        /// <summary>
+        /// What game 0.35's <c>Autopilot.TerrainWaypoint</c> gives back as <c>altitudeChange</c> beside its
+        /// waypoint: how far the point it cleared lies above the aircraft, before the altitude asked for is
+        /// added. Its callers read it over the look-ahead as a climb gradient: an aircraft too slow for a
+        /// gradient over 0.1 flies round the ground instead of over it.
+        /// </summary>
+        public static float AltitudeChange(float waypointY, float altitude, float altitudeTarget)
+        {
+            if (!Finite(waypointY) || !Finite(altitude) || !Finite(altitudeTarget)) return 0f;
+            return waypointY - altitudeTarget - altitude;
+        }
+
+        /// <summary>
+        /// The fingerprint (<see cref="IlFingerprint"/>) of <see cref="WaypointMethod"/> in the build the
+        /// terrain-following waypoint was checked against: one point ahead, the ground's normal there and the
+        /// climb it gives back (game 0.35 added the last two). The patch that replaces it is applied only
+        /// while the running game's is this one.
+        /// </summary>
+        public const ulong VerifiedWaypointMethod = 0x6FDAA9CFBA690F13UL;   // game 0.35.3, checked 2026-12-23
+
+        /// <summary>What <see cref="VerifiedWaypointMethod"/> covers, as namespace, type and method.</summary>
+        public static readonly string[] WaypointMethod = { "", "Autopilot", "TerrainWaypoint" };
 
         /// <summary>The clearance a terrain-following waypoint keeps: the altitude the AI asked for,
         /// no less than <paramref name="least"/>.</summary>

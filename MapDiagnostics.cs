@@ -14,7 +14,7 @@ namespace CustomMaps
     ///
     /// Everything checked here is something that fails <em>silently</em> otherwise —
     /// a map with no colliders loads fine and drops every aircraft through the world,
-    /// a map whose colliders lack the terrain PhysicMaterial loads fine and has no
+    /// a map whose colliders lack the terrain PhysicsMaterial loads fine and has no
     /// grass. Printing one block per map turns "why is there no grass" into a line of
     /// log.
     /// </summary>
@@ -81,7 +81,7 @@ namespace CustomMaps
                 Line(report, "colliders", $"{colliders.Length} MeshCollider(s), layer histogram {LayerHistogram(colliders)}");
 
                 int withMaterial = 0, paved = 0;
-                PhysicMaterial terrain = MapFixups.TerrainPhysicMaterial;
+                PhysicsMaterial terrain = MapFixups.TerrainPhysicMaterial;
                 AncestorNames<Transform> sections = MapFixups.Sections(MapFixups.RoadRoot, MapFixups.AirfieldRoot);
 
                 foreach (MeshCollider c in colliders)
@@ -96,7 +96,7 @@ namespace CustomMaps
                 // keeps the real warning — terrain that will not grow grass — meaningful.
                 int shouldBeTerrain = colliders.Length - paved;
 
-                Line(report, "PhysicMaterial",
+                Line(report, "PhysicsMaterial",
                     terrain == null
                         ? "no donor material resolved  WARN — no grass, no trees"
                         : $"{withMaterial}/{shouldBeTerrain} == '{terrain.name}' ({reboundColliders} rebound)" +
@@ -105,21 +105,13 @@ namespace CustomMaps
             }
 
             // --- networking ---
-            NuclearOption.SceneLoading.NetworkMap network = settings.NetworkMap;
-            if (network == null)
-            {
-                ok = false;
-                Line(report, "NetworkMap", "missing  FAIL — MapSettingsManager.LoadMap dereferences it unconditionally");
-            }
-            else
-            {
-                int objects = network.NetworkObjects?.Length ?? 0;
-                bool prefixOk = MapIdentity.IsValidPrefix(network.MapPrefix);
-                if (!prefixOk) ok = false;
-                Line(report, "NetworkMap", $"prefix {network.MapPrefix}" + (prefixOk ? "" : " FAIL — outside [16,111]") +
-                                           $", objects {objects}" +
-                                           (objects == 0 ? "  OK (no prefab-hash registration)" : "  WARN — server and client must agree on the order"));
-            }
+            // Game 0.35: no NetworkMap. The map's network objects are scene objects, numbered on the
+            // instance when its scene is made (MapScenes.AssignSceneIds).
+            int objects = settings.GetComponentsInChildren<Mirage.NetworkIdentity>(true).Length;
+            Line(report, "network objects", $"{objects}" +
+                                            (objects == 0 ? "  OK (nothing to spawn)" : "  OK (scene ids from the map name and hierarchy order)"));
+            if (settings.MapDetails == null)
+                Line(report, "MapDetails", "missing  WARN — MapSettings.MapDetails is not set");
 
             // --- presentation ---
             Line(report, "MapImage", settings.MapImage != null
@@ -190,7 +182,7 @@ namespace CustomMaps
         /// read once over the thousands of colliders asked about.</summary>
         static bool IsRoadRibbon(Component collider, AncestorNames<Transform> sections)
         {
-            // The airfield paving keeps a null PhysicMaterial for exactly the same reason
+            // The airfield paving keeps a null PhysicsMaterial for exactly the same reason
             // the ribbons do, so it is the same kind of deliberate rather than a second
             // kind that needs its own counter.
             return sections.Under(collider.transform, MapFixups.RoadRoot) ||
@@ -305,9 +297,7 @@ namespace CustomMaps
             sides.Sort(StringComparer.Ordinal);
             line.Append(" (").Append(string.Join(", ", sides)).Append(')');
 
-            int networked = 0;
-            NuclearOption.SceneLoading.NetworkMap map = settings.NetworkMap;
-            if (map?.NetworkObjects != null) networked = map.NetworkObjects.Length;
+            int networked = settings.GetComponentsInChildren<Mirage.NetworkIdentity>(true).Length;
 
             line.Append($", {networked} network object(s) registered");
 
@@ -485,7 +475,7 @@ namespace CustomMaps
             if (root == null) return "none — this map ships no airfield paving  WARN";
 
             int fields = 0, surfaces = 0, vertices = 0, floors = 0, ground = 0;
-            PhysicMaterial terrain = MapFixups.TerrainPhysicMaterial;
+            PhysicsMaterial terrain = MapFixups.TerrainPhysicMaterial;
 
             foreach (Transform child in root)
             {

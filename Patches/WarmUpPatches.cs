@@ -34,20 +34,18 @@ namespace CustomMaps.Patches
         // (see JoinFailurePatch).
 
         [HarmonyPrefix]
-        [HarmonyPatch(nameof(MapLoader.Load))]
+        [HarmonyPatch(nameof(MapLoader.Load), typeof(MapKey), typeof(System.IProgress<float>), typeof(LoadingFade?))]
         static void Load_Prefix(MapKey __0) => WarmUp(__0, "its load began");
 
+        // Game 0.35 replaced CanLoad and TryGetMapName with TryResolveKey: a lobby made or joined, the
+        // server's LoadMapMessage on a client, the dedicated server naming its map.
         [HarmonyPrefix]
-        [HarmonyPatch(nameof(MapLoader.CanLoad))]
-        static void CanLoad_Prefix(MapKey __0) => WarmUp(__0, "the game asked whether it can load it");
-
-        [HarmonyPrefix]
-        [HarmonyPatch(nameof(MapLoader.TryGetMapName))]
-        static void TryGetMapName_Prefix(MapKey __0) => WarmUp(__0, "a lobby or server named it");
+        [HarmonyPatch(nameof(MapLoader.TryResolveKey))]
+        static void TryResolveKey_Prefix(MapKey __0) => WarmUp(__0, "the game looked its key up");
 
         static void WarmUp(MapKey key, string reason)
         {
-            if (key.Type != MapKey.KeyType.GameWorldPrefab) return;
+            if (MapIdentity.IdOf(key.Path) == null) return;   // not one of ours
 
             try
             {
@@ -78,7 +76,7 @@ namespace CustomMaps.Patches
             try
             {
                 Mission mission = __instance != null ? __instance.Mission : null;
-                if (mission == null || mission.MapKey.Type != MapKey.KeyType.GameWorldPrefab) return;
+                if (mission == null || MapIdentity.IdOf(mission.MapKey.Path) == null) return;
 
                 BundleLoader.WarmUpFor(mission.MapKey.Path, "a mission on it was picked");
             }
@@ -123,7 +121,7 @@ namespace CustomMaps.Patches
         {
             // A header that does not read has been reported by the game already.
             if (!key.TryQuickLoad(out MissionQuickLoad mission, out _)) return;
-            if (mission.MapKey.Type != MapKey.KeyType.GameWorldPrefab) return;
+            if (MapIdentity.IdOf(mission.MapKey.Path) == null) return;
 
             BundleLoader.WarmUpFor(mission.MapKey.Path, "a mission on it was picked in the mission editor");
         }
@@ -177,7 +175,7 @@ namespace CustomMaps.Patches
         {
             // The game's own test for which way LoadEditor goes.
             if (GameManager.gameState == GameState.Menu) return false;
-            if (mission == null || mission.MapKey.Type != MapKey.KeyType.GameWorldPrefab) return false;
+            if (mission == null || MapIdentity.IdOf(mission.MapKey.Path) == null) return false;
 
             string key = mission.MapKey.Path;
             BundleLoader.WarmUpFor(key, "a mission on it is being opened in the mission editor");
