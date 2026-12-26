@@ -34,18 +34,16 @@ namespace CustomMaps.Patches
         // (see JoinFailurePatch).
 
         [HarmonyPrefix]
-        [HarmonyPatch(nameof(MapLoader.Load), typeof(MapKey), typeof(System.IProgress<float>), typeof(LoadingFade?))]
-        static void Load_Prefix(MapKey __0) => WarmUp(__0, "its load began");
-
-        // Game 0.35 replaced CanLoad and TryGetMapName with TryResolveKey: a lobby made or joined, the
-        // server's LoadMapMessage on a client, the dedicated server naming its map.
-        [HarmonyPrefix]
         [HarmonyPatch(nameof(MapLoader.TryResolveKey))]
-        static void TryResolveKey_Prefix(MapKey __0) => WarmUp(__0, "the game looked its key up");
+        static void TryResolveKey_Prefix(MapKey __0) => WarmUp(__0, "the game looked it up (a mission, a lobby or a load)");
+
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(MapLoader.Load), new[] { typeof(MapDetails), typeof(IProgress<float>), typeof(LoadingFade?) })]
+        static void Load_Prefix(MapDetails __0) { if (__0 != null) WarmUp(__0.JsonKey, "its load began"); }
 
         static void WarmUp(MapKey key, string reason)
         {
-            if (MapIdentity.IdOf(key.Path) == null) return;   // not one of ours
+            if (MapIdentity.IdOf(key.Path) == null) return;
 
             try
             {

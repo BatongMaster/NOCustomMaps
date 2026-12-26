@@ -297,15 +297,13 @@ namespace CustomMaps
             bool ok = true;
 
             // The join path. Without these a custom map cannot load at all.
-            // Game 0.35: maps are scenes; MapLoader resolves keys (TryResolveKey) and loads a map's
-            // additive scene through TryLoadScene, which MapScenes answers for a custom map.
             ok &= Method(typeof(MapLoader), nameof(MapLoader.TryResolveKey), critical: true);
+            ok &= Method(typeof(MapLoader), nameof(MapLoader.Load), critical: true,
+                         new[] { typeof(MapDetails), typeof(System.IProgress<float>), typeof(LoadingFade?) });
             ok &= Method(typeof(MapLoader), "TryLoadScene", critical: true);
-            ok &= Method(typeof(MapLoader), "AfterLoad", critical: true);
-            ok &= Field(typeof(MapLoader), nameof(MapLoader.Maps), critical: true);
-            ok &= Field(typeof(MapDetails), nameof(MapDetails.AdditiveScene), critical: true);
             ok &= Field(typeof(Mirage.NetworkIdentity), "_sceneId", critical: true);
             ok &= Field(typeof(Mirage.NetworkIdentity), "_hasSpawned", critical: true);
+            ok &= Field(typeof(MapLoader), nameof(MapLoader.Maps), critical: true);
 
             // The BattlefieldGrid fix. Without it two thirds of a 143 km map collapses
             // into the border cells of a grid sized for an 82 km one.
@@ -313,6 +311,8 @@ namespace CustomMaps
             ok &= Method(typeof(BattlefieldGrid), nameof(BattlefieldGrid.GenerateGrid), critical: true);
 
             // Degradations, not failures.
+            Method(typeof(MapLoader), nameof(MapLoader.TryGetMapNameFromId), critical: false);
+            Method(typeof(MapLoader), nameof(MapLoader.GetMapId), critical: false);
             Method(typeof(MissionPicker), nameof(MissionPicker.SelectMission), critical: false);
             Method(typeof(NuclearOption.MissionEditorScripts.MissionEditorLoadMenuV2),
                    nameof(NuclearOption.MissionEditorScripts.MissionEditorLoadMenuV2.SelectMission), critical: false);
@@ -361,7 +361,7 @@ namespace CustomMaps
             Type mapButton = typeof(NuclearOption.MissionEditorScripts.NewMissionMapButton);
             foreach (string[] method in MapTiles.GameMethods)
                 Method(method[1] == mapButton.Name ? mapButton : newMenu, method[2], critical: false);
-            foreach (string field in new[] { "mapButtons", "selectedMap" })   // 0.35 dropped mapLoader for MapLoader.i
+            foreach (string field in new[] { "mapButtons", "selectedMap" })
                 Field(newMenu, field, critical: false);
             foreach (string field in new[] { "mapDetails", "text", "image", "button" })
                 Field(mapButton, field, critical: false);

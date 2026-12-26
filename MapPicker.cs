@@ -69,7 +69,7 @@ namespace CustomMaps
     /// menu's and the editor's own (File &gt; New), identical but for a prefab neither uses; each gets one of
     /// these, from its <c>Awake</c> (<c>NewMissionMapTilesPatch</c>).
     ///
-    /// The game's panel has a row of two tiles saved in it, Heartland's and Ignus Archipelago's, which its
+    /// The game's panel has a row of tiles saved in it, one for each of its own maps, which its
     /// <c>Awake</c> ties to <c>MapLoader.Maps[0]</c> and <c>[1]</c>; it makes no tile for any other map. A click
     /// calls its <c>MapSelected</c>, which keeps the map (<c>selectedMap</c>) and greys or highlights every tile
     /// in <c>mapButtons</c>; Create New and Create Default then make the mission's map key from that map's
@@ -77,8 +77,8 @@ namespace CustomMaps
     /// (<c>NewMissionMapButton.SetMap</c>, which the game has and never calls), a click that calls
     /// <c>MapSelected</c> with it, and a place in <c>mapButtons</c>. Nothing past the click is the plugin's.
     ///
-    /// The row becomes a grid of two columns in a list that scrolls up and down, in the row's place under the
-    /// 'Map' heading, as tall as the panel leaves (<see cref="MapTiles.ListHeight"/>): the game's two tiles
+    /// The row becomes a grid of three columns in a list that scrolls up and down, in the row's place under the
+    /// 'Map' heading, as tall as the panel leaves (<see cref="MapTiles.ListHeight"/>): the game's own tiles
     /// first, where they were, then every installed custom map, by name. Built the first time there is a
     /// custom map to show, so that with none the panel is the game's.
     ///
@@ -267,14 +267,16 @@ namespace CustomMaps
 
             _template = buttons[0];
             Vector2 cell = ((RectTransform)_template.transform).rect.size;
-            _cellWidth = cell.x;
-            _cellHeight = cell.y;
 
             var rowLayout = row.GetComponent<HorizontalOrVerticalLayoutGroup>();
             _gap = rowLayout != null && rowLayout.spacing >= 0f && !float.IsInfinity(rowLayout.spacing) ? rowLayout.spacing : MapTiles.FallbackGap;
 
-            // The column as laid out now, and the row's middle in it, which the tiles keep.
-            LayoutRebuilder.ForceRebuildLayoutImmediate(column);
+            // The panel laid out now, from its outermost layout group down: since 0.35 the game saves the column
+            // with no size, and it has none yet when the list is built in the panel's Awake.
+            RectTransform outermost = column;
+            for (Transform at = column; at != null; at = at == _menu.transform ? null : at.parent)
+                if (at is RectTransform group && at.GetComponent<LayoutGroup>() != null) outermost = group;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(outermost);
             RectOffset padding = columnLayout.padding;
             var others = new List<float>();
             foreach (Transform child in column)
@@ -283,21 +285,16 @@ namespace CustomMaps
                 others.Add(columnLayout.childControlHeight ? LayoutUtility.GetPreferredHeight(rect) : rect.sizeDelta.y);
             }
 
+            // Three tiles a row, smaller than the game's by what the scrollbar and the column's width take. Where they
+            // sit is anchored to the list's left edge, never measured from the row, which with the game's third tile
+            // is wider than the column's inside.
+            float inner = Mathf.Max(0f, column.rect.width - padding.horizontal);
+            _cellWidth = MapTiles.TileSide(inner, cell.x, _gap);
+            _cellHeight = cell.y * _cellWidth / cell.x;
             float height = MapTiles.ListHeight(column.rect.height, padding.top, padding.bottom, columnLayout.spacing,
                                                others, _cellHeight, _gap);
-            float inner = column.rect.width - padding.horizontal;
             float width = MapTiles.ViewportWidth(_cellWidth, _gap);
             _window = MapTiles.ViewportHeight(height);
-
-            float columnMiddle = column.rect.xMin + padding.left + inner / 2f;
-            float rowMiddle = row.localPosition.x + (0.5f - row.pivot.x) * row.rect.width;
-            float centre = rowMiddle - columnMiddle;
-            if (float.IsNaN(centre) || float.IsInfinity(centre)) centre = 0f;
-
-            // Kept inside the column with its scrollbar, where it fits at all.
-            float most = inner / 2f - MapTiles.ScrollbarGap - MapTiles.ScrollbarWidth - width / 2f;
-            float least = width / 2f - inner / 2f;
-            if (least <= most) centre = Mathf.Clamp(centre, least, most);
 
             int layer = row.gameObject.layer;
             var rootObject = new GameObject("CustomMaps Map List", typeof(RectTransform));
@@ -320,10 +317,10 @@ namespace CustomMaps
                 // first row's border is not cut, and clipping what scrolls past it. Its clear image takes the
                 // wheel and drags over the gaps between tiles.
                 RectTransform viewport = Child("Viewport", root, layer);
-                viewport.anchorMin = new Vector2(0.5f, 0f);
-                viewport.anchorMax = new Vector2(0.5f, 1f);
-                viewport.pivot = new Vector2(0.5f, 1f);
-                viewport.anchoredPosition = new Vector2(centre, MapTiles.Margin);
+                viewport.anchorMin = new Vector2(0f, 0f);
+                viewport.anchorMax = new Vector2(0f, 1f);
+                viewport.pivot = new Vector2(0f, 1f);
+                viewport.anchoredPosition = new Vector2(-MapTiles.Margin, MapTiles.Margin);
                 viewport.sizeDelta = new Vector2(width, MapTiles.Margin);
                 var catcher = viewport.gameObject.AddComponent<Image>();
                 catcher.color = Color.clear;
@@ -341,7 +338,7 @@ namespace CustomMaps
                 int margin = Mathf.RoundToInt(MapTiles.Margin);
                 var grid = content.gameObject.AddComponent<GridLayoutGroup>();
                 grid.padding = new RectOffset(margin, margin, margin, margin);
-                grid.cellSize = cell;
+                grid.cellSize = new Vector2(_cellWidth, _cellHeight);
                 grid.spacing = new Vector2(_gap, _gap);
                 grid.startCorner = GridLayoutGroup.Corner.UpperLeft;
                 grid.startAxis = GridLayoutGroup.Axis.Horizontal;
@@ -353,7 +350,7 @@ namespace CustomMaps
                 fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
                 fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-                Scrollbar bar = BuildScrollbar(root, layer, MapTiles.ScrollbarX(centre, width));
+                Scrollbar bar = BuildScrollbar(root, layer, MapTiles.ScrollbarX(width));
 
                 // As the Load tab's list scrolls, but with its bar always shown: with three maps or more there is
                 // always more below, and the bar says so.
@@ -389,6 +386,7 @@ namespace CustomMaps
                 foreach (NewMissionMapButton button in buttons)
                 {
                     button.transform.SetParent(content, false);
+                    FitName(button);
                     Focus(button);
                 }
                 row.gameObject.SetActive(false);
@@ -411,8 +409,8 @@ namespace CustomMaps
             if (Plugin.DebugEnabled)
                 Plugin.LogDebug($"New Mission panel ({gameObject.scene.name}): map list {height:0} high under '{column.name}' " +
                                 $"({column.rect.width:0}x{column.rect.height:0}, {others.Count + 1} children), window " +
-                                $"{width:0}x{_window:0} {centre:0.#} from the middle, tiles {_cellWidth:0}x{_cellHeight:0} {_gap:0} apart" +
-                                (MapTiles.Fits(centre, width, inner) ? "" : $"; it does not fit {inner:0} wide"));
+                                $"{width:0}x{_window:0}, tiles {_cellWidth:0}x{_cellHeight:0} {_gap:0} apart" +
+                                (MapTiles.Fits(width, inner) ? "" : $"; it does not fit {inner:0} wide"));
             return true;
         }
 
@@ -465,13 +463,13 @@ namespace CustomMaps
         }
 
         /// <summary>The Load tab's vertical scrollbar, built from its values: 18 wide, its track and handle colours
-        /// and tint, bottom to top. <paramref name="x"/> is its left edge from the list's middle. Left out of
+        /// and tint, bottom to top. <paramref name="x"/> is its left edge from the list's left edge. Left out of
         /// controller and keyboard navigation, which moves between tiles and scrolls to each.</summary>
         static Scrollbar BuildScrollbar(RectTransform root, int layer, float x)
         {
             RectTransform track = Child("Scrollbar Vertical", root, layer);
-            track.anchorMin = new Vector2(0.5f, 0f);
-            track.anchorMax = new Vector2(0.5f, 1f);
+            track.anchorMin = new Vector2(0f, 0f);
+            track.anchorMax = new Vector2(0f, 1f);
             track.pivot = new Vector2(0f, 1f);
             track.anchoredPosition = new Vector2(x, 0f);
             track.sizeDelta = new Vector2(MapTiles.ScrollbarWidth, 0f);
@@ -507,6 +505,18 @@ namespace CustomMaps
             return bar;
         }
 
+        /// <summary>Names stay at the game's size and shrink only where they would not fit the tile. A copy of a
+        /// tile already set so keeps its limits.</summary>
+        static void FitName(NewMissionMapButton button)
+        {
+            TextMeshProUGUI text = button.text;
+            if (text == null || text.enableAutoSizing) return;
+            float size = text.fontSize;
+            text.enableAutoSizing = true;
+            text.fontSizeMax = size;
+            text.fontSizeMin = Mathf.Min(SmallestName, size);
+        }
+
         /// <summary>A tile for each wanted map: a copy of the game's first tile given the map by the game's own
         /// <c>SetMap</c>, a click that selects it through the game's <c>MapSelected</c>, and a place in
         /// <c>mapButtons</c> so the game greys or highlights it with the others. One that cannot be made is
@@ -528,12 +538,7 @@ namespace CustomMaps
                     if (details.MapImage == null) details.MapImage = MapThumbnails.For(tile.Map) ?? MapThumbnails.Placeholder;
                     button.SetMap(details);
 
-                    // Names stay at the game's size and shrink only where they would not fit the tile.
-                    TextMeshProUGUI text = button.text;
-                    float size = text.fontSize;
-                    text.enableAutoSizing = true;
-                    text.fontSizeMax = size;
-                    text.fontSizeMin = Mathf.Min(SmallestName, size);
+                    FitName(button);
 
                     button.Button.onClick.AddListener(() => _menu.MapSelected(details));
                     Focus(button);

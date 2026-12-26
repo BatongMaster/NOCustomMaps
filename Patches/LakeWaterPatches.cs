@@ -133,7 +133,8 @@ namespace CustomMaps.Patches
     /// <summary>
     /// Makes the game's water tests see a custom map's raised lakes.
     ///
-    /// Nearly everything Nuclear Option does with water compares a height with the sea's global
+    /// Most of the game asks its <c>WaterManager</c> where the water is, and gets the lakes in the answer
+    /// from <see cref="LakeWaterManagerPatches"/>. The rest compares a height with the sea's global
     /// y = 0 (see <see cref="LakeWater"/>). This rewrites those comparisons, method by method, to
     /// ask <see cref="LakeWater"/> for the water level at the point being tested, which is the
     /// sea's own everywhere but over a lake. What stays on the sea, and why:
@@ -160,7 +161,7 @@ namespace CustomMaps.Patches
     {
         static readonly Dictionary<MethodBase, WaterTarget> _targets = new Dictionary<MethodBase, WaterTarget>();
         static bool _attempted, _aeroApplied;
-        static int _total;
+        static int _total, _others;
 
         /// <summary>
         /// How many of the game's water tests read the lakes now. Counted from the targets each time it
@@ -172,7 +173,7 @@ namespace CustomMaps.Patches
         {
             get
             {
-                int patched = _aeroApplied ? 1 : 0;
+                int patched = _others + (_aeroApplied ? 1 : 0);
                 foreach (WaterTarget target in _targets.Values)
                     if (target.Applied) patched++;
                 return patched;
@@ -187,11 +188,14 @@ namespace CustomMaps.Patches
         public static bool AllApplied => _attempted && _total > 0 && Patched == _total;
 
         /// <summary>
-        /// Every game method that reacts to water, and what each of its sea-level reads becomes.
+        /// Every game method that still reads the sea's level for itself where it means water, and what
+        /// each read becomes. The rest ask the game's <c>WaterManager</c>, which
+        /// <see cref="LakeWaterManagerPatches"/> answers for (the December 2026 update moved some fifty
+        /// methods over to it).
         /// The reads were found by scanning the IL of the whole assembly for <c>Datum.LocalSeaY</c>,
         /// <c>Datum.origin.position.y</c>, <c>GlobalY()</c>, <c>Datum.WaterPlane()</c> and literal
         /// heights against a global y, and each was read in the decompiled method (game build of
-        /// 14 August 2026).
+        /// 14 August 2026; again for 0.35.4 of 24 December 2026).
         /// </summary>
         internal static List<WaterTarget> Targets()
         {
@@ -201,28 +205,7 @@ namespace CustomMaps.Patches
             return new List<WaterTarget>
             {
                 // --- aircraft in the water ---------------------------------------------------
-                new WaterTarget("AeroPart", "ApplyJobFields",
-                    "a ditching part's splash: on the water's surface, unless its line-cast meets ground above it").Reads(B, I),
-                new WaterTarget("AeroPart", "OnCollisionEnter", "impact dust only above the water").Reads(B),
-                new WaterTarget("AeroPart", "OnCollisionStay", "contact dust and sparks only above the water").Reads(B),
-                new WaterTarget("Pilot", "Pilot_OnAeroInputsApplied", "a pilot drowns 10 m under the water").Reads(B),
-                new WaterTarget("Turbofan", "FixedUpdate", "a running turbofan is destroyed under the water").Reads(B),
-                new WaterTarget("Turbojet", "FixedUpdate",
-                    "a running turbojet dies under the water (its thrust lapse with altitude stays on the sea)").Reads(B, K),
-                new WaterTarget("TurbineEngine", "Update", "a running turbine dies under the water").Reads(B),
-                new WaterTarget("TurbineEngine", "KillEngine", "no failure fire under the water").Reads(B),
-                new WaterTarget("FuelTank", "IgnitionEffects", "no fuel fire under the water").Reads(B),
-                new WaterTarget("FuelTank", "Fireball", "no fireball under the water").Reads(B),
-                new WaterTarget("FuelTank", "FixedUpdate", "a tank ruptures on impact only above the water").Reads(B),
-                new WaterTarget("FuelTank+<FuelTankFire>", "MoveNext", "a fuel fire goes out under the water").Reads(B),
-                new WaterTarget("UnitPart", "SpawnFragments",
-                    "a part breaking up under the water splashes on its surface instead of burning").Reads(B, I),
-                new WaterTarget("DamageParticles", "SlowUpdate", "smoke and fire stop under the water").Reads(B, B),
                 new WaterTarget("DamageParticles", "Update", "an oil slick rides the water's surface").Reads(B),
-                new WaterTarget("Aircraft+<EjectionSequence>", "MoveNext",
-                    "an abandoned aircraft near an airbase is returned only if it is above the water").Reads(B),
-                new WaterTarget("Hangar", "IsFunctional", "a hangar works only above the water").Reads(B),
-                new WaterTarget("WarheadStorage", "IsFunctional", "a warhead store works only above the water").Reads(B),
                 new WaterTarget("Building", "CheckUnderground", "a submerged building's depth under the water").Reads(B, B),
                 new WaterTarget("NuclearOption.NetworkTransforms.AircraftNetworkTransform", "ProcessNextClientAuth",
                     "a client loses authority over its aircraft 10 m under the water").Literals0(-10f, false, B),
@@ -233,8 +216,6 @@ namespace CustomMaps.Patches
                     "radar altitude above the water: the HUD, airborne and touchdown, radar clutter").Globals(H, H),
                 new WaterTarget("Missile", "UpdateRadarAlt", "a missile's radar altitude above the water").Globals(H, H),
                 new WaterTarget("TerrainWarningSystem", "CheckTerrain", "the ground-proximity warning meets the water").Rays(1),
-                new WaterTarget("Autopilot", "TerrainAvoidanceCheck",
-                    "AI terrain avoidance: time to the water's surface").Reads(B).Globals(H).Rays(1),
                 new WaterTarget("Autopilot", "TerrainWaypoint", "AI terrain following stays above the water").Reads(I, S),
                 new WaterTarget("OpticalSeekerCruiseMissile", "TerrainWaypoint",
                     "a cruise missile's terrain following stays above the water").Reads(B, I, B, I, B),
@@ -246,36 +227,16 @@ namespace CustomMaps.Patches
                 new WaterTarget("IRSeeker", "Seek", "an infrared missile's aim point not under the water").Literals0(0f, false, B),
                 new WaterTarget("SARHSeeker", "SendTargetInfo", "a semi-active missile's aim point not under the water")
                     .Literals0(0f, false, B),
-                new WaterTarget("AIHeloCombatState", "EjectionCheck", "an AI crew ejects once the cockpit is under the water").Reads(B),
-                new WaterTarget("AIHeloTransportState", "EjectionCheck", "an AI crew ejects once the cockpit is under the water").Reads(B),
-                new WaterTarget("AIPilotCombatModes", "EjectionCheck", "an AI pilot ejects once the cockpit is under the water").Reads(B),
-                new WaterTarget("AIPilotLandingState", "EjectionCheck", "an AI pilot ejects once the cockpit is under the water").Reads(B),
-                new WaterTarget("AIPilotShortLandingState", "EjectionCheck", "an AI pilot ejects once the aircraft is under the water").Reads(B),
-                new WaterTarget("AIHeloTransportState+TransportDestination", "UpdateTouchdownPoint",
-                    "a transport helicopter's landing zone must be above the water").Reads(B),
                 new WaterTarget("HUDBombingState", "CCIPTrajectory", "the bombing pipper falls onto the water's surface")
                     .Literals0(0f, false, B, B).Rays(1),
+                new WaterTarget("NuclearOption.PhysicalHUD.PhysicalHUDBombingState", "CcipTrajectory",
+                    "the 3D HUD's bombing pipper falls onto the water's surface").Literals0(0f, false, B, B).Rays(1),
 
                 // --- weapons -------------------------------------------------------------------
                 new WaterTarget("BulletSim+Bullet", "TrajectoryTrace", "bullets and shells strike the water")
-                    .Reads(B).Literals0(0f, false, B, B),
-                new WaterTarget("Missile", "DetectCollisions",
-                    "a missile or bomb under the water detonates or burns out and drags; a hit below the water is water").Reads(B, I, B),
-                new WaterTarget("Missile+Warhead", "Detonate", "underwater and water-surface blasts at the water's surface")
-                    .Reads(B, B, B, B, B),
-                new WaterTarget("Missile+Motor", "Destruct", "a motor's break-up effects only above the water").Reads(B),
-                new WaterTarget("VLSBooster", "Thrust", "a booster burns out under the water").Reads(B),
-                new WaterTarget("VLSBooster", "FixedUpdate", "a spent booster splashes into the water").Reads(B),
-                new WaterTarget("VLSBooster", "Splash", "a booster's splash on the water's surface").Reads(B),
-                new WaterTarget("IRFlare", "Update", "a flare goes out in the water").Globals(H),
-                new WaterTarget("SpecialFlare", "Update", "a flare goes out in the water").Globals(H),
-                new WaterTarget("RadarChaff", "Update", "chaff stops in the water").Globals(H),
+                    .Reads(B).Literals0(0f, false, K, B, B, K),
+                new WaterTarget("Missile+Warhead", "Detonate", "a blast over the water marks its surface").Reads(B, B, B),
                 new WaterTarget("Shockwave", "Start", "a blast near the water marks the water's surface").Reads(B),
-                new WaterTarget("MushroomCloud", "Start", "a nuclear burst over water is a water burst, its height above the water")
-                    .Reads(B, B),
-                new WaterTarget("MushroomCloud+WaterEffect", "Initialize", "a water burst's effects on the water's surface")
-                    .Reads(B, B),
-                new WaterTarget("WaterEffect", "Start", "splashes and plumes stand on the water's surface").Reads(B),
                 new WaterTarget("ConstrainToSeaLevel", "Update", "an effect held to the water's surface").Reads(B),
 
                 // --- propellers, rotors, downwash ---------------------------------------------
@@ -290,24 +251,9 @@ namespace CustomMaps.Patches
                 new WaterTarget("DownwashEffect", "Update", "a jet's low-pass spray over the water").Rays(1),
 
                 // --- people and cargo in the water ---------------------------------------------
-                new WaterTarget("PilotDismounted", "FixedUpdate", "an ejected pilot is in the water").Globals(H),
-                new WaterTarget("PilotDismounted", "CheckRadarAlt", "an ejected pilot's height above the water").Globals(H),
-                new WaterTarget("PilotDismounted", "LocalFixedUpdate", "an ejected pilot floats").Reads(A),
-                new WaterTarget("Parachute", "CheckRadarAlt", "a parachute's height above the water").Positions(H, H),
                 new WaterTarget("EscapeCapsule", "CheckRadarAlt", "an escape capsule's height above the water").Positions(H),
-                new WaterTarget("EscapeCapsule", "WaterPhysics", "an escape capsule floats, and splashes on the water's surface")
-                    .Positions(H).Reads(B),
-                new WaterTarget("SlingloadHook", "Update", "a slung load enters and leaves the water").Reads(B, B),
-                new WaterTarget("SlingloadHook", "ConnectedState", "a slung load floats").Reads(A),
-                new WaterTarget("SlingloadHook", "RescuePilotState", "a pilot being rescued floats").Reads(A),
-                new WaterTarget("Container", "FixedUpdate", "a container floats, and splashes on the water's surface").Reads(A, B),
 
                 // --- the camera ------------------------------------------------------------------
-                new WaterTarget("CameraStateManager", "LateUpdate", "the underwater view").Reads(B, B),
-                new WaterTarget("LevelInfo", "UpdateTimeOfDayLighting",
-                    "the sky's lighting and fog wait while the camera is under the water (its altitude stays an altitude)").Globals(C),
-                new WaterTarget("LevelInfo", "UpdateReflectionProbe", "no reflection probe render under the water").Reads(B),
-                new WaterTarget("CameraFreeState", "UpdateState", "the free camera stays 1.7 m above the water").Reads(N),
                 new WaterTarget("NuclearOption.MissionEditorScripts.EditorCameraNavigator", "Update",
                     "the mission editor's camera stays 1.7 m above the water").Reads(N),
                 new WaterTarget("CameraTVState", "GetTVCamPoint",
@@ -374,6 +320,10 @@ namespace CustomMaps.Patches
                 }
             }
 
+            refused.AddRange(LakeWaterManagerPatches.Apply(harmony, out int asked));
+            _total += asked;
+            _others = LakeWaterManagerPatches.Applied;
+
             _total++;
             _aeroApplied = AeroPartLakePatch.Apply(harmony);
             if (!_aeroApplied) refused.Add("AeroPart.UpdateJobFields");
@@ -391,7 +341,8 @@ namespace CustomMaps.Patches
         {
             nameof(LakeWater.LocalWaterY), nameof(LakeWater.GlobalWaterY), nameof(LakeWater.GlobalWaterYAt),
             nameof(LakeWater.HeightAboveWater), nameof(LakeWater.LakeLocalYOr), nameof(LakeWater.Raycast),
-            nameof(LakeWater.LakeDepth),
+            nameof(LakeWater.LakeDepth), nameof(LakeWater.IsUnder), nameof(LakeWater.OnWater), nameof(LakeWater.HeightAbove),
+            nameof(LakeWater.IsUnderWaterForVehicles), nameof(LakeWater.ColliderAt),
         };
 
         /// <summary>
@@ -994,15 +945,172 @@ namespace CustomMaps.Patches
     }
 
     /// <summary>
+    /// Puts the lakes into the answers of the game's <c>WaterManager</c>, which since December 2026 nearly
+    /// every water test asks: parts, engines' fires, pilots, ejections, missiles, boosters, flares, effects,
+    /// slung loads, containers and the camera. The Burst jobs ask it through functions Harmony cannot reach;
+    /// aircraft have <see cref="AeroPartLakePatch"/> for that, and vehicles and ships are left on the sea.
+    ///
+    /// Two groups of callers need more. Ground vehicles drive on a lake's bed (the user's decision), so the
+    /// methods that choose their way ask for the game's own water only. And a running engine stops when it
+    /// touches a collider of the game's water material, which a lake does not have (<see cref="LakeEnginePatch"/>).
+    /// </summary>
+    internal static class LakeWaterManagerPatches
+    {
+        /// <summary>How many of these hold.</summary>
+        public static int Applied;
+
+        static readonly MethodInfo IsUnderWater = AccessTools.Method(typeof(WaterManager), nameof(WaterManager.IsUnderWater),
+                                                                     new[] { typeof(Vector3) });
+
+        /// <summary>The methods whose water is a ground vehicle's: type, method, and how often they ask.</summary>
+        static readonly (string Type, string Method, int Calls)[] VehicleMethods =
+        {
+            ("PathfindingAgent", "GetDryPosition", 1),
+            ("PathfindingAgent", "GetSteerpoint", 2),
+            ("GroundVehicle+<NavigateOffRoad>", "MoveNext", 1),
+            ("CargoDeploymentSystem", "CheckSpeedRadarAlt", 1),
+        };
+
+        static readonly Dictionary<MethodBase, int> _calls = new Dictionary<MethodBase, int>();
+        static readonly HashSet<MethodBase> _pointed = new HashSet<MethodBase>();
+
+        /// <summary>Applies them; returns the names of those that do not hold.</summary>
+        public static List<string> Apply(Harmony harmony, out int asked)
+        {
+            var refused = new List<string>();
+            asked = 0;
+
+            // The vehicles first: should one not take, the lakes are still water to everything else, and
+            // that vehicle method treats them as the sea.
+            foreach ((string type, string name, int calls) in VehicleMethods)
+            {
+                asked++;
+                MethodBase method = new WaterTarget(type, name, null).Resolve();
+                bool done = method != null && IsUnderWater != null;
+                if (done)
+                {
+                    _calls[method] = calls;
+                    done = Try(() => harmony.Patch(method, transpiler: Of(nameof(ForVehicles)))) && _pointed.Contains(method);
+                }
+
+                Count(done, $"{type}.{name} (vehicles avoid lakes there)", refused);
+            }
+
+            void Answer(string name, Type[] parameters, string postfix, ref int count)
+            {
+                count++;
+                MethodInfo method = AccessTools.Method(typeof(WaterManager), name, parameters);
+                Count(method != null && Try(() => harmony.Patch(method, postfix: Of(postfix))), $"WaterManager.{name}", refused);
+            }
+
+            Answer(nameof(WaterManager.IsUnderWaterBy), new[] { typeof(Vector3), typeof(float) }, nameof(UnderBy), ref asked);
+            Answer(nameof(WaterManager.IsUnderWater), new[] { typeof(Vector3), typeof(float).MakeByRefType() }, nameof(UnderDepth), ref asked);
+            Answer(nameof(WaterManager.GetPositionOnWater), new[] { typeof(Vector3) }, nameof(OnWater), ref asked);
+            Answer(nameof(WaterManager.GetHeightAboveWater), new[] { typeof(Vector3), typeof(float) }, nameof(HeightAbove), ref asked);
+
+            foreach ((Type engine, string update, string postfix) in LakeEnginePatch.Engines)
+            {
+                asked++;
+                MethodInfo method = AccessTools.DeclaredMethod(engine, update, Type.EmptyTypes);
+                bool done = method != null && AccessTools.DeclaredMethod(engine, "OnTriggerEnter", new[] { typeof(Collider) }) != null
+                    && Try(() => harmony.Patch(method, postfix: new HarmonyMethod(AccessTools.Method(typeof(LakeEnginePatch), postfix))));
+                Count(done, $"{engine.Name}.{update}", refused);
+            }
+
+            return refused;
+        }
+
+        static HarmonyMethod Of(string name) => new HarmonyMethod(AccessTools.Method(typeof(LakeWaterManagerPatches), name));
+
+        static void Count(bool done, string name, List<string> refused)
+        {
+            if (done) Applied++;
+            else refused.Add(name);
+        }
+
+        static bool Try(Action patch)
+        {
+            try
+            {
+                patch();
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.LogWarning($"lake water: {e.Message}");
+                return false;
+            }
+        }
+
+        static void UnderBy(Vector3 position, float minDepth, ref bool __result)
+            => __result = LakeWater.IsUnder(__result, position, minDepth);
+
+        static void UnderDepth(Vector3 position, ref float depth, ref bool __result)
+            => __result = LakeWater.IsUnder(__result, position, ref depth);
+
+        static void OnWater(Vector3 position, ref Vector3 __result) => __result = LakeWater.OnWater(__result, position);
+
+        static void HeightAbove(Vector3 position, ref float __result) => __result = LakeWater.HeightAbove(__result, position);
+
+        static IEnumerable<CodeInstruction> ForVehicles(IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod)
+        {
+            var code = instructions.ToList();
+            List<CodeInstruction> asks = code.Where(c => c.Calls(IsUnderWater)).ToList();
+            if (__originalMethod == null || !_calls.TryGetValue(__originalMethod, out int expected) || asks.Count != expected)
+            {
+                if (__originalMethod != null) _pointed.Remove(__originalMethod);
+                return code;
+            }
+
+            MethodInfo instead = AccessTools.Method(typeof(LakeWater), nameof(LakeWater.IsUnderWaterForVehicles));
+            foreach (CodeInstruction ask in asks) ask.operand = instead;
+            _pointed.Add(__originalMethod);
+            return code;
+        }
+    }
+
+    /// <summary>A running engine under a lake's surface stops, by the game's own code for one that touches
+    /// its water (<c>OnTriggerEnter</c>, which does nothing once the engine has stopped).</summary>
+    internal static class LakeEnginePatch
+    {
+        internal static readonly (Type Engine, string Update, string Postfix)[] Engines =
+        {
+            (typeof(Turbofan), "FixedUpdate", nameof(TurbofanUpdated)),
+            (typeof(Turbojet), "FixedUpdate", nameof(TurbojetUpdated)),
+            (typeof(TurbineEngine), "Update", nameof(TurbineUpdated)),
+        };
+
+        static void TurbofanUpdated(Turbofan __instance, bool ___operable)
+        {
+            if (!___operable || !LakeWater.Active) return;
+            Collider water = LakeWater.ColliderAt(__instance.transform.position);
+            if (water != null) __instance.OnTriggerEnter(water);
+        }
+
+        static void TurbojetUpdated(Turbojet __instance, bool ___operable)
+        {
+            if (!___operable || !LakeWater.Active) return;
+            Collider water = LakeWater.ColliderAt(__instance.transform.position);
+            if (water != null) __instance.OnTriggerEnter(water);
+        }
+
+        static void TurbineUpdated(TurbineEngine __instance, bool ___operable)
+        {
+            if (!___operable || !LakeWater.Active) return;
+            Collider water = LakeWater.ColliderAt(__instance.transform.position);
+            if (water != null) __instance.OnTriggerEnter(water);
+        }
+    }
+
+    /// <summary>
     /// An aircraft part in a lake, for the game's water model.
     ///
-    /// <c>AeroJob_Math</c> (Burst, so not patchable) takes a part's depth as
-    /// <c>max(submergedAmount, -(globalY - collisionSize.y))</c>: the sea from the part's height,
-    /// and anything else from <c>submergedAmount</c>, a field the part copies into the job in
-    /// <c>UpdateJobFields</c> and then zeroes. In the base game only a water trigger fills it, and
-    /// none ships. This fills it, before the copy, with the same expression measured from the
-    /// lake's surface, so a part in a lake gets exactly the sea's treatment: drag, water density,
-    /// wings that stop lifting, buoyancy, the splash, and above 83 m/s the airframe breaking up.
+    /// <c>AeroJob_Math</c> (Burst, so not patchable) takes a part's depth as the greater of
+    /// <c>submergedAmount</c>, a field the part copies into the job in <c>UpdateJobFields</c> and then
+    /// zeroes, and <c>collisionExtents.y</c> less the part's height above the sea. This fills the field,
+    /// before the copy, with the second expression measured from the lake's surface, so a part in a lake
+    /// gets exactly the sea's treatment: drag, water density, wings that stop lifting, buoyancy, the
+    /// splash, and above 83 m/s the airframe breaking up.
     /// </summary>
     internal static class AeroPartLakePatch
     {
@@ -1011,20 +1119,13 @@ namespace CustomMaps.Patches
             try
             {
                 MethodInfo method = AccessTools.Method(typeof(AeroPart), "UpdateJobFields");
-                // Game 0.35 renamed AeroPart.collisionSize to collisionExtents; either is the part's size used
-                // for the depth below.
-                string sizeField = AccessTools.Field(typeof(AeroPart), "collisionExtents") != null ? "collisionExtents"
-                    : AccessTools.Field(typeof(AeroPart), "collisionSize") != null ? "collisionSize" : null;
-                if (method == null || sizeField == null || AccessTools.Field(typeof(AeroPart), "submergedAmount") == null ||
-                    AccessTools.Field(typeof(AeroPart), "liftNormal") == null)
+                if (method == null || AccessTools.Field(typeof(AeroPart), "submergedAmount") == null ||
+                    AccessTools.Field(typeof(AeroPart), "collisionExtents") == null || AccessTools.Field(typeof(AeroPart), "liftNormal") == null)
                 {
                     Plugin.LogWarning("lake water: AeroPart.UpdateJobFields or its fields are gone, so aircraft fly through lakes");
                     return false;
                 }
 
-                _size = AccessTools.FieldRefAccess<AeroPart, Vector3>(sizeField);
-                _submerged = AccessTools.FieldRefAccess<AeroPart, float>("submergedAmount");
-                _liftNormal = AccessTools.FieldRefAccess<AeroPart, Transform>("liftNormal");
                 harmony.Patch(method, prefix: new HarmonyMethod(AccessTools.Method(typeof(AeroPartLakePatch), nameof(Prefix))));
                 return true;
             }
@@ -1035,18 +1136,13 @@ namespace CustomMaps.Patches
             }
         }
 
-        static AccessTools.FieldRef<AeroPart, Vector3> _size;
-        static AccessTools.FieldRef<AeroPart, float> _submerged;
-        static AccessTools.FieldRef<AeroPart, Transform> _liftNormal;
-
-        static void Prefix(AeroPart __instance)
+        static void Prefix(ref float ___submergedAmount, Vector3 ___collisionExtents, Transform ___liftNormal)
         {
             LakeFrame frame = LakeWater.Frame;
-            Transform liftNormal = _liftNormal(__instance);
-            if (frame == null || liftNormal == null) return;
+            if (frame == null || ___liftNormal == null) return;
 
-            float depth = LakeWater.LakeDepth(frame, liftNormal.position, _size(__instance).y);
-            if (depth > _submerged(__instance)) _submerged(__instance) = depth;
+            float depth = LakeWater.LakeDepth(frame, ___liftNormal.position, ___collisionExtents.y);
+            if (depth > ___submergedAmount) ___submergedAmount = depth;
         }
     }
 

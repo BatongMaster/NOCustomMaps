@@ -36,7 +36,6 @@ namespace CustomMaps.Patches
 
         static bool Prefix(MissionMod __instance, MapKey mapKey, ref string tag, ref string error, ref bool __result)
         {
-            // Game 0.35: MissionMod resolves through MapLoader.i rather than a field of its own.
             MapRegistrar.Ensure(MapLoader.i);
 
             if (!MapIdentity.TryParse(mapKey.Path, out _, out _)) return true;
@@ -44,7 +43,7 @@ namespace CustomMaps.Patches
             var maps = new List<KeyValuePair<string, string>>();
             foreach (LoadedMap map in BundleLoader.Maps)
                 if (map.Details != null)
-                    maps.Add(new KeyValuePair<string, string>(map.PrefabName, map.Details.WorkshopTag));
+                    maps.Add(new KeyValuePair<string, string>(map.Details.JsonKey.Path, map.Details.WorkshopTag));
 
             tag = WorkshopTags.FindMapTag(mapKey.Path, maps, out bool exactBuild);
             if (tag == null)
@@ -76,7 +75,6 @@ namespace CustomMaps.Patches
     [HarmonyPatch(typeof(MissionTag), nameof(MissionTag.SetupMapTags))]
     internal static class MissionPickerTagsPatch
     {
-        // Game 0.35: SetupMapTags takes no loader any more; it reads MapLoader.i.Maps.
         static void Prefix() => MapRegistrar.Ensure(MapLoader.i);
     }
 

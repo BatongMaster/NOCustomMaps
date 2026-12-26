@@ -201,6 +201,86 @@ namespace CustomMaps
             return 0f - (liftPosition.y - origin.y - surface - collisionHeight);
         }
 
+        // ---------------------------------------------------------------- the game's WaterManager
+        //
+        // Since December 2026 nearly all of the game asks WaterManager where the water is. These add the
+        // lakes to its answers: the game's own answer stands wherever there is no lake, or where its own
+        // water (the sea, or one of its water blocks) is the higher.
+
+        /// <summary>True while the game asks for something the lakes are not water to.</summary>
+        static bool _lakesDry;
+
+        /// <summary>How far a local point is below a lake's surface (negative above it). False where
+        /// there is no lake under or over it.</summary>
+        static bool TryLakeDepth(Vector3 position, out float depth)
+        {
+            depth = 0f;
+            LakeFrame frame = _frame;
+            if (frame == null || _lakesDry) return false;
+
+            Vector3 origin = Datum.originPosition;
+            if (!frame.TryGetLake(position.x - origin.x, position.z - origin.z, out _, out float surface)) return false;
+            depth = surface - (position.y - origin.y);
+            return true;
+        }
+
+        /// <summary>For <c>WaterManager.IsUnderWaterBy</c>, which <c>IsUnderWater(position)</c> asks.</summary>
+        public static bool IsUnder(bool game, Vector3 position, float minDepth)
+            => game || (TryLakeDepth(position, out float depth) && depth > minDepth);
+
+        /// <summary>For <c>WaterManager.IsUnderWater(position, out depth)</c>.</summary>
+        public static bool IsUnder(bool game, Vector3 position, ref float depth)
+        {
+            if (TryLakeDepth(position, out float lake) && lake > depth) depth = lake;
+            return game || depth > 0f;
+        }
+
+        /// <summary>For <c>WaterManager.GetPositionOnWater</c>: the surface under or over the point.</summary>
+        public static Vector3 OnWater(Vector3 game, Vector3 position)
+        {
+            if (TryLakeDepth(position, out float lake)) game.y = Math.Max(game.y, position.y + lake);
+            return game;
+        }
+
+        /// <summary>For <c>WaterManager.GetHeightAboveWater</c>.</summary>
+        public static float HeightAbove(float game, Vector3 position)
+            => TryLakeDepth(position, out float lake) ? Math.Min(game, -lake) : game;
+
+        /// <summary>Stands in for <c>WaterManager.IsUnderWater</c> where a ground vehicle's way is chosen
+        /// or a dropped one is written off: the user decided on 27 September 2026 that vehicles drive on
+        /// a lake's bed, so there only the game's own water counts.</summary>
+        public static bool IsUnderWaterForVehicles(Vector3 position)
+        {
+            _lakesDry = true;
+            try { return WaterManager.IsUnderWater(position); }
+            finally { _lakesDry = false; }
+        }
+
+        static Collider _waterCollider;
+
+        /// <summary>
+        /// The lake's water as the game's engines know water: a collider of the game's water material, which
+        /// they stop at the touch of (<c>OnTriggerEnter</c>). A lake has none of its own, since a box over
+        /// it would stand over its shores as well, so an engine is handed this one, in no scene and touching
+        /// nothing, once it is under a lake (<see cref="Patches.LakeEnginePatch"/>). Null when the engine is
+        /// in no lake.
+        /// </summary>
+        public static Collider ColliderAt(Vector3 position)
+        {
+            if (_frame == null || !TryLakeDepth(position, out float depth) || !(depth > 0f)) return null;
+            if (_waterCollider == null)
+            {
+                var holder = new GameObject("NOCustomMaps lake water") { hideFlags = HideFlags.HideAndDontSave };
+                holder.SetActive(false);
+                UnityEngine.Object.DontDestroyOnLoad(holder);
+                _waterCollider = holder.AddComponent<BoxCollider>();
+                _waterCollider.isTrigger = true;
+            }
+
+            _waterCollider.sharedMaterial = GameAssets.i.WaterMaterial;
+            return _waterCollider;
+        }
+
         // ---------------------------------------------------------------- the lakes of each map
 
         /// <summary>
@@ -389,7 +469,7 @@ namespace CustomMaps
             }
 
             // The prefab's coordinates are global ones only for an instance at the datum with no
-            // rotation and no scale, which is how MapSettingsManager.LoadMap places every map.
+            // rotation and no scale, which is how MapLoader places every map's scene roots (at Datum.origin).
             Transform root = instance.transform;
             if (Quaternion.Angle(root.rotation, Quaternion.identity) > 0.01f || (root.lossyScale - Vector3.one).sqrMagnitude > 1e-8f)
             {
@@ -403,23 +483,10 @@ namespace CustomMaps
             _frameOwner = instance.gameObject;
             instance.gameObject.AddComponent<LakeWaterAnchor>();
 
-            // Game 0.35's own water: boxes the game checks wherever it asks WaterManager about water.
-            string blocks;
-            try
-            {
-                int made = LakeWaterBlocks.Build(root, surfaces, out float cell);
-                blocks = $"{made} water block(s), {cell:0} m grid";
-            }
-            catch (Exception e)
-            {
-                blocks = $"no water blocks ({e.GetType().Name}: {e.Message})";
-                Plugin.LogWarning($"lake water: {map.Details.MapName}: the lakes could not be made game water: {e}");
-            }
-
-            string line = $"lake water: {map.Details.MapName} ({map.PrefabName}) has {surfaces.Count} raised lake(s) as {blocks}; " +
+            string line = $"lake water: {map.Details.MapName} ({map.PrefabName}) has {surfaces.Count} raised lake(s); " +
                           $"the sea's water rules apply in them ({Patches.LakeWaterPatches.Summary})";
             if (Patches.LakeWaterPatches.AllApplied) Plugin.LogInfo(line);
-            else Plugin.LogInfo($"{line}; methods the old patches no longer fit use the water blocks instead");
+            else Plugin.LogWarning($"{line}; what is not patched treats them as dry, as the warnings at start-up name");
         }
 
         /// <summary>

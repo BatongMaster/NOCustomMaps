@@ -13,14 +13,17 @@ namespace CustomMaps
     /// resources.assets): the panel, <c>MissionEditorNewMenuV2</c>, has two tiles saved in it, 160 by 160
     /// with 6 between them, in a row ('Map options', a HorizontalLayoutGroup) under the 'Map' heading of its
     /// 'Center' column. <c>Awake</c> ties tile <c>i</c> to <c>MapLoader.Maps[i]</c> for the tiles it has and
-    /// makes none, so a map past the second is never offered. Each tile draws its selection border 4 units
+    /// makes none, so a map past those is never offered. Since 0.35 a third tile is saved in it. Each tile draws its selection border 4 units
     /// outside itself (<c>BetterBorder</c>, thickness -4).
     /// </summary>
     internal static class MapTiles
     {
-        /// <summary>Tiles per row: the game's row of two, which is also all that fits (three need 492 of
-        /// the column's 450).</summary>
-        public const int Columns = 2;
+        /// <summary>Tiles per row, as in the game's own row since 0.35. Three at the game's size need 492 of
+        /// the column's 450 even without a scrollbar, so they are drawn smaller (<see cref="TileSide"/>).</summary>
+        public const int Columns = 3;
+
+        /// <summary>The most rows the list shows at once.</summary>
+        public const int MostRows = 2;
 
         /// <summary>Room round the tiles for the selection border, which the game draws 4 units outside
         /// the tile (<c>BetterBorder.borderThickness</c> = -4), so that the list's edge does not cut it.</summary>
@@ -30,6 +33,9 @@ namespace CustomMaps
         /// panel itself.</summary>
         public const float FallbackCell = 160f;
         public const float FallbackGap = 6f;
+
+        /// <summary>The column's width inside its padding in the running game, used where it cannot be read.</summary>
+        public const float FallbackInner = 450f;
 
         /// <summary>The list's height in the game's panel as saved: 662 high, 30 of padding top and bottom,
         /// 16 children 10 apart, and 266 of children other than the list.</summary>
@@ -51,7 +57,7 @@ namespace CustomMaps
         /// fingerprint is this one, so a game update that changes how the panel binds, selects or creates
         /// leaves the panel as the game has it.
         /// </summary>
-        public const ulong VerifiedGameMethods = 0x2F8060815E64A3B8UL;   // game 0.35.3 (MapLoader.i, JsonKey), re-checked 2026-12-23
+        public const ulong VerifiedGameMethods = 0x2F8060815E64A3B8UL;
 
         /// <summary>
         /// What <see cref="VerifiedGameMethods"/> covers, as namespace, type and method, each
@@ -199,18 +205,20 @@ namespace CustomMaps
         /// The list's height: what the panel's column leaves once its padding, its other children and the
         /// spacing between all of them are taken, so that the column is as tall as the game made it. At
         /// least one row, and at most two (the panel has room for one and a fifth of a second as the game
-        /// saved it); <see cref="FallbackHeight"/> if the column cannot be read.
+        /// saved it); <see cref="FallbackHeight"/> if the column cannot be read or has no height yet.
         /// </summary>
         public static float ListHeight(float columnHeight, float paddingTop, float paddingBottom, float spacing,
                                        IReadOnlyList<float> otherChildren, float cell, float gap)
         {
+            if (!(columnHeight > 0f)) return FallbackHeight;
+
             float others = 0f;
             foreach (float h in otherChildren) others += h;
 
             float height = columnHeight - paddingTop - paddingBottom - others - spacing * otherChildren.Count;
             if (float.IsNaN(height) || float.IsInfinity(height)) height = FallbackHeight;
 
-            float most = Columns * cell + (Columns - 1) * gap;
+            float most = MostRows * cell + (MostRows - 1) * gap;
             if (!(cell > 0f) || float.IsInfinity(most)) return FallbackHeight;
             return Math.Min(Math.Max(height, cell), most);
         }
@@ -235,15 +243,26 @@ namespace CustomMaps
         /// and its border is not cut.</summary>
         public static float ViewportHeight(float listHeight, float margin = Margin) => listHeight + margin;
 
-        /// <summary>The scrollbar's left edge, from the middle of the list: past the window's right edge
-        /// by <see cref="ScrollbarGap"/>. <paramref name="centre"/> is where the window's middle is.</summary>
-        public static float ScrollbarX(float centre, float viewportWidth) => centre + viewportWidth / 2f + ScrollbarGap;
+        /// <summary>How wide a tile is drawn so that a row of them and the scrollbar fill a column
+        /// <paramref name="innerWidth"/> wide, in whole units: never wider than the game's
+        /// <paramref name="cell"/>. The first tile starts at the column's left edge, under the 'Map' heading,
+        /// and its border's margin reaches into the padding.</summary>
+        public static float TileSide(float innerWidth, float cell, float gap)
+        {
+            // Too narrow to be the column laid out: measured before it was.
+            if (!(innerWidth >= FallbackInner / 2f) || float.IsInfinity(innerWidth)) innerWidth = FallbackInner;
 
-        /// <summary>Whether the window and its scrollbar fit in a column <paramref name="innerWidth"/> wide
-        /// with the window's middle <paramref name="centre"/> from the column's.</summary>
-        public static bool Fits(float centre, float viewportWidth, float innerWidth)
-            => centre - viewportWidth / 2f >= -innerWidth / 2f
-            && ScrollbarX(centre, viewportWidth) + ScrollbarWidth <= innerWidth / 2f;
+            float room = innerWidth - Margin - ScrollbarGap - ScrollbarWidth - (Columns - 1) * gap;
+            return Math.Min(cell, Math.Max(1f, (float)Math.Floor(room / Columns)));
+        }
+
+        /// <summary>The scrollbar's left edge, from the list's: past the window's right edge by
+        /// <see cref="ScrollbarGap"/>, the window starting <see cref="Margin"/> left of the list.</summary>
+        public static float ScrollbarX(float viewportWidth) => viewportWidth - Margin + ScrollbarGap;
+
+        /// <summary>Whether the window and its scrollbar fit in a column <paramref name="innerWidth"/> wide.</summary>
+        public static bool Fits(float viewportWidth, float innerWidth)
+            => ScrollbarX(viewportWidth) + ScrollbarWidth <= innerWidth;
 
         /// <summary>
         /// Where the content must be scrolled to (how far its top is above the window's, as the scroll view's

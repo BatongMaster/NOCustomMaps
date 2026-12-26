@@ -57,6 +57,51 @@ namespace CustomMaps.Tests
             return cells;
         }
 
+        [Theory]
+        [InlineData(400000f)]   // cells of 2 km
+        [InlineData(3000000f)]  // so far apart that the cells have to grow
+        public void HundredsOfLakesAnswerAsAskingEachOneWould(float side)
+        {
+            var random = new System.Random(747);
+            var sources = new List<LakeSurfaces.Source>();
+            for (int i = 0; i < 700; i++)
+            {
+                // Triangles from 200 m to 60 km, many overlapping, at 40 heights so that some tie.
+                float size = (float)(200 * System.Math.Pow(300, random.NextDouble()));
+                float cx = (float)(random.NextDouble() - 0.5) * side, cz = (float)(random.NextDouble() - 0.5) * side;
+                float Off() => (float)(random.NextDouble() - 0.5) * size;
+                sources.Add(new LakeSurfaces.Source
+                {
+                    Name = i.ToString(), SurfaceY = 10f + random.Next(40),
+                    X = new[] { cx + Off(), cx + Off(), cx + Off() }, Z = new[] { cz + Off(), cz + Off(), cz + Off() },
+                    Triangles = new[] { 0, 1, 2 },
+                });
+            }
+
+            LakeSurfaces lakes = LakeSurfaces.Build(sources);
+            int wet = 0;
+            for (int n = 0; n < 40000; n++)
+            {
+                float x = (float)(random.NextDouble() - 0.5) * side * 1.1f, z = (float)(random.NextDouble() - 0.5) * side * 1.1f;
+                if (n % 4 == 0)
+                {
+                    // On a lake's own corner, where the cells and the footprints end.
+                    LakeSurfaces.Source s = sources[random.Next(sources.Count)];
+                    x = s.X[n / 4 % 3];
+                    z = s.Z[n / 4 % 3];
+                }
+
+                int expected = -1;
+                for (int i = 0; i < lakes.Count; i++)
+                    if (lakes.Contains(i, x, z) && (expected < 0 || lakes.SurfaceY(i) > lakes.SurfaceY(expected))) expected = i;
+
+                Assert.Equal(expected, lakes.LakeAt(x, z));
+                if (expected >= 0) wet++;
+            }
+
+            Assert.True(wet > 10000, $"only {wet} points were in a lake");
+        }
+
         [Fact]
         public void TheFootprintIsExactlyTheSheetsCells()
         {

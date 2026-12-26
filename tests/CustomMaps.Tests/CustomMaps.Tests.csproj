@@ -30,6 +30,7 @@
     <Compile Include="..\..\Core\**\*.cs" LinkBase="Production\Core" />
     <!-- Pure arithmetic outside Core/, plugin-only, so it has no copy in NOMapForge. -->
     <Compile Include="..\..\BlastReach.cs" Link="Production\BlastReach.cs" />
+    <Compile Include="..\..\TiledTerrain.cs" Link="Production\TiledTerrain.cs" />
     <!-- What each floating-origin shift cost, and the log's lines about it; ShiftTiming feeds it
          from the game's player loop. -->
     <Compile Include="..\..\ShiftStats.cs" Link="Production\ShiftStats.cs" />

@@ -58,6 +58,17 @@ namespace CustomMaps
 
         readonly Lake[] _lakes;
 
+        // A coarse grid over every lake together, so that asking for the lake at a point costs the same
+        // on a map with hundreds of them: each cell's lakes, the highest surface first.
+        readonly float _cellSize;
+        readonly int _cellsX, _cellsZ;
+        readonly int[] _cellStart;   // _cellsX * _cellsZ + 1 offsets into _cellLakes
+        readonly int[] _cellLakes;   // lake indices
+
+        /// <summary>The grid's cells, in metres, and the most of them; past that they are made bigger.</summary>
+        const float CellSize = 2000f;
+        const int MaxCells = 1 << 16;
+
         /// <summary>The bounds of every lake together, for the quick rejection of a point that is
         /// in none. Empty (min above max) when there are no lakes.</summary>
         public float MinX { get; }
@@ -90,6 +101,44 @@ namespace CustomMaps
             MaxX = maxX;
             MaxZ = maxZ;
             HighestSurface = highest;
+
+            if (lakes.Length == 0) return;
+
+            double spanX = maxX - (double)minX, spanZ = maxZ - (double)minZ;
+            float size = CellSize;
+            while ((Math.Floor(spanX / size) + 1) * (Math.Floor(spanZ / size) + 1) > MaxCells) size *= 2f;
+            _cellSize = size;
+            _cellsX = (int)Math.Floor(spanX / size) + 1;
+            _cellsZ = (int)Math.Floor(spanZ / size) + 1;
+
+            // Highest first, and of equal ones the first given: the one LakeAt answers with.
+            var order = new int[lakes.Length];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (a, b) => lakes[a].SurfaceY != lakes[b].SurfaceY ? lakes[b].SurfaceY.CompareTo(lakes[a].SurfaceY) : a.CompareTo(b));
+
+            var cells = new List<int>[_cellsX * _cellsZ];
+            int items = 0;
+            foreach (int i in order)
+            {
+                Lake lake = lakes[i];
+                int x1 = Bucket(lake.MaxX, minX, size, _cellsX), z1 = Bucket(lake.MaxZ, minZ, size, _cellsZ);
+                for (int z = Bucket(lake.MinZ, minZ, size, _cellsZ); z <= z1; z++)
+                    for (int x = Bucket(lake.MinX, minX, size, _cellsX); x <= x1; x++)
+                    {
+                        int at = z * _cellsX + x;
+                        (cells[at] ?? (cells[at] = new List<int>())).Add(i);
+                        items++;
+                    }
+            }
+
+            _cellStart = new int[cells.Length + 1];
+            _cellLakes = new int[items];
+            for (int at = 0, next = 0; at < cells.Length; at++)
+            {
+                if (cells[at] != null)
+                    foreach (int i in cells[at]) _cellLakes[next++] = i;
+                _cellStart[at + 1] = next;
+            }
         }
 
         /// <summary>
@@ -227,13 +276,6 @@ namespace CustomMaps
         /// <summary>A lake's footprint, in square metres.</summary>
         public double Area(int lake) => _lakes[lake].Area;
 
-        /// <summary>The box around a lake's footprint, in the map's own coordinates.</summary>
-        public void Bounds(int lake, out float minX, out float minZ, out float maxX, out float maxZ)
-        {
-            Lake l = _lakes[lake];
-            minX = l.MinX; minZ = l.MinZ; maxX = l.MaxX; maxZ = l.MaxZ;
-        }
-
         /// <summary>How many triangles a lake's footprint is made of.</summary>
         public int Triangles(int lake) => _lakes[lake].Corners.Length / 6;
 
@@ -246,14 +288,13 @@ namespace CustomMaps
         {
             if (x < MinX || x > MaxX || z < MinZ || z > MaxZ) return -1;
 
-            int found = -1;
-            for (int i = 0; i < _lakes.Length; i++)
-            {
-                if (found >= 0 && _lakes[i].SurfaceY <= _lakes[found].SurfaceY) continue;
-                if (Contains(_lakes[i], x, z)) found = i;
-            }
+            if (_lakes.Length == 0) return -1;
 
-            return found;
+            int at = Bucket(z, MinZ, _cellSize, _cellsZ) * _cellsX + Bucket(x, MinX, _cellSize, _cellsX);
+            for (int k = _cellStart[at], end = _cellStart[at + 1]; k < end; k++)
+                if (Contains(_lakes[_cellLakes[k]], x, z)) return _cellLakes[k];
+
+            return -1;
         }
 
         /// <summary>Whether this lake's footprint holds the point.</summary>

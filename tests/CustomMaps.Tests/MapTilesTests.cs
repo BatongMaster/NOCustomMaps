@@ -144,6 +144,7 @@ namespace CustomMaps.Tests
         [Theory]
         [InlineData(400f, 160f)]        // a shorter column: one row at least
         [InlineData(2000f, 326f)]       // a taller one: two rows at most
+        [InlineData(0f, 186f)]          // a column not laid out yet: the game's height
         [InlineData(float.NaN, 186f)]
         [InlineData(float.PositiveInfinity, 186f)]
         public void TheHeightIsKeptBetweenOneRowAndTwo(float column, float expected)
@@ -161,23 +162,23 @@ namespace CustomMaps.Tests
         [Theory]
         [InlineData(0, 0)]
         [InlineData(1, 1)]
-        [InlineData(2, 1)]
-        [InlineData(3, 2)]
+        [InlineData(3, 1)]
         [InlineData(4, 2)]
-        [InlineData(101, 51)]
-        public void TwoTilesARow(int tiles, int rows) => Assert.Equal(rows, MapTiles.Rows(tiles));
+        [InlineData(6, 2)]
+        [InlineData(101, 34)]
+        public void ThreeTilesARow(int tiles, int rows) => Assert.Equal(rows, MapTiles.Rows(tiles));
 
         [Fact]
         public void TheContentIsItsRowsWithTheirGapsAndMargins()
         {
-            Assert.Equal(168f, MapTiles.ContentHeight(2, Cell, Gap));
-            Assert.Equal(334f, MapTiles.ContentHeight(3, Cell, Gap));
-            Assert.Equal((float)(4 + 50 * 160 + 49 * 6 + 4), MapTiles.ContentHeight(100, Cell, Gap));
+            Assert.Equal(168f, MapTiles.ContentHeight(3, Cell, Gap));
+            Assert.Equal(334f, MapTiles.ContentHeight(4, Cell, Gap));
+            Assert.Equal((float)(4 + 34 * 160 + 33 * 6 + 4), MapTiles.ContentHeight(100, Cell, Gap));
             Assert.Equal(8f, MapTiles.ContentHeight(0, Cell, Gap));
         }
 
         // The window shows the first row whole, where the game's tiles are, and the first 20 units of the second,
-        // so that there visibly is one: with three maps or more there always is.
+        // so that there visibly is one: with four maps or more there always is.
         [Fact]
         public void TheWindowShowsARowAndAPeekOfTheNext()
         {
@@ -186,7 +187,7 @@ namespace CustomMaps.Tests
 
             float secondRowTop = M + Cell + Gap;
             Assert.Equal(20f, window - secondRowTop);
-            Assert.True(MapTiles.ContentHeight(3, Cell, Gap) > window);
+            Assert.True(MapTiles.ContentHeight(4, Cell, Gap) > window);
         }
 
         [Fact]
@@ -194,21 +195,29 @@ namespace CustomMaps.Tests
         {
             // Center is about 510 wide at runtime ('Left' inactive, 'Right' 240), 450 inside its padding; as saved
             // in the asset it is 480, 420 inside.
-            float width = MapTiles.ViewportWidth(Cell, Gap);
-            Assert.Equal(334f, width);
-            Assert.Equal(173f, MapTiles.ScrollbarX(0, width));
-            Assert.True(MapTiles.Fits(0, width, 450));
-            Assert.True(MapTiles.Fits(0, width, 420));
+            foreach ((float inner, float side) in new[] { (450f, 136f), (420f, 126f), (500f, 153f) })
+            {
+                Assert.Equal(side, MapTiles.TileSide(inner, Cell, Gap));
+                float width = MapTiles.ViewportWidth(side, Gap);
+                Assert.True(MapTiles.Fits(width, inner));
+                Assert.False(MapTiles.Fits(MapTiles.ViewportWidth(side + 1f, Gap), inner));
+            }
 
-            // A third column (492) would not.
-            Assert.False(MapTiles.Fits(0, 3 * Cell + 2 * Gap + 2 * M, 450));
-            // Nor a window pushed right by the width of the scrollbar.
-            Assert.False(MapTiles.Fits(40, width, 450));
+            // At the game's size three would not fit; in a wide column the tiles are the game's.
+            Assert.False(MapTiles.Fits(MapTiles.ViewportWidth(Cell, Gap), 450));
+            Assert.Equal(Cell, MapTiles.TileSide(2000, Cell, Gap));
+
+            // A column not laid out yet counts as the running game's.
+            foreach (float unread in new[] { 0f, -60f, float.NaN, float.PositiveInfinity })
+                Assert.Equal(136f, MapTiles.TileSide(unread, Cell, Gap));
+
+            // The list's height leaves a peek of the second row at that size, too.
+            Assert.Equal(186f, MapTiles.ListHeight(662, 30, 30, 10, Others, 136f, Gap));
         }
 
         // --- scrolling a tile into view ---
 
-        static float Scroll(int row, float current, int tiles = 20)
+        static float Scroll(int row, float current, int tiles = 30)
             => MapTiles.ScrollFor(row, MapTiles.ViewportHeight(186), Cell, Gap, M, MapTiles.ContentHeight(tiles, Cell, Gap), current);
 
         [Fact]
@@ -236,7 +245,7 @@ namespace CustomMaps.Tests
         [Fact]
         public void NeverPastEitherEnd()
         {
-            float content = MapTiles.ContentHeight(20, Cell, Gap);
+            float content = MapTiles.ContentHeight(30, Cell, Gap);
             float last = Scroll(9, 0);
             Assert.Equal(content - 190, last);
             Assert.Equal(content - 190, Scroll(9, 10000));
@@ -256,7 +265,7 @@ namespace CustomMaps.Tests
         public void EveryRowEndsUpWhollyInTheWindow()
         {
             float window = MapTiles.ViewportHeight(186);
-            float content = MapTiles.ContentHeight(30, Cell, Gap);
+            float content = MapTiles.ContentHeight(45, Cell, Gap);
             for (int row = 0; row < 15; row++)
                 foreach (float from in new[] { 0f, 400f, 1200f, content })
                 {
@@ -292,7 +301,7 @@ namespace CustomMaps.Tests
             // At the top: rows 0 and 1 show (1 by 20), row 2 is the one below.
             Assert.Equal((0, 2), Overlapping(10, 0 - pitch, 0 + 190 + pitch));
             // Scrolled to the end of 10 rows.
-            float end = MapTiles.ContentHeight(20, Cell, Gap) - 190;
+            float end = MapTiles.ContentHeight(30, Cell, Gap) - 190;
             Assert.Equal((7, 9), Overlapping(10, end - pitch, end + 190 + pitch));
             Assert.Equal((-1, -1), Overlapping(0, 0, 190));
             Assert.Equal((0, 9), Overlapping(10, float.NegativeInfinity, float.PositiveInfinity));
@@ -358,41 +367,41 @@ namespace CustomMaps.Tests
         [Fact]
         public void MovesInsideTheGridGoToTheNeighbour()
         {
-            // 5 tiles: rows (0 1) (2 3) (4).
-            Assert.Equal(1, MapTiles.Neighbour(0, 5, 1, 0));
-            Assert.Equal(0, MapTiles.Neighbour(1, 5, -1, 0));
-            Assert.Equal(2, MapTiles.Neighbour(0, 5, 0, 1));
-            Assert.Equal(3, MapTiles.Neighbour(1, 5, 0, 1));
-            Assert.Equal(1, MapTiles.Neighbour(3, 5, 0, -1));
-            Assert.Equal(4, MapTiles.Neighbour(3, 5, 0, 1));       // down into a short last row: its last tile
-            Assert.Equal(2, MapTiles.Neighbour(4, 5, 0, -1));
+            // 7 tiles: rows (0 1 2) (3 4 5) (6).
+            Assert.Equal(1, MapTiles.Neighbour(0, 7, 1, 0));
+            Assert.Equal(1, MapTiles.Neighbour(2, 7, -1, 0));
+            Assert.Equal(3, MapTiles.Neighbour(0, 7, 0, 1));
+            Assert.Equal(5, MapTiles.Neighbour(2, 7, 0, 1));
+            Assert.Equal(2, MapTiles.Neighbour(5, 7, 0, -1));
+            Assert.Equal(6, MapTiles.Neighbour(5, 7, 0, 1));       // down into a short last row: its last tile
+            Assert.Equal(3, MapTiles.Neighbour(6, 7, 0, -1));
         }
 
         [Fact]
         public void MovesOffTheGridAreLeftToThePanel()
         {
-            Assert.Equal(-1, MapTiles.Neighbour(0, 5, -1, 0));
-            Assert.Equal(-1, MapTiles.Neighbour(1, 5, 1, 0));
-            Assert.Equal(-1, MapTiles.Neighbour(0, 5, 0, -1));
-            Assert.Equal(-1, MapTiles.Neighbour(1, 5, 0, -1));
-            Assert.Equal(-1, MapTiles.Neighbour(4, 5, 0, 1));
-            Assert.Equal(-1, MapTiles.Neighbour(4, 5, 1, 0));       // nothing to the right of a lone last tile
-            Assert.Equal(-1, MapTiles.Neighbour(2, 4, 0, 1));
-            Assert.Equal(-1, MapTiles.Neighbour(5, 5, 0, 1));       // not a tile
+            Assert.Equal(-1, MapTiles.Neighbour(0, 7, -1, 0));
+            Assert.Equal(-1, MapTiles.Neighbour(2, 7, 1, 0));
+            Assert.Equal(-1, MapTiles.Neighbour(0, 7, 0, -1));
+            Assert.Equal(-1, MapTiles.Neighbour(2, 7, 0, -1));
+            Assert.Equal(-1, MapTiles.Neighbour(6, 7, 0, 1));
+            Assert.Equal(-1, MapTiles.Neighbour(6, 7, 1, 0));       // nothing to the right of a lone last tile
+            Assert.Equal(-1, MapTiles.Neighbour(3, 6, 0, 1));
+            Assert.Equal(-1, MapTiles.Neighbour(7, 7, 0, 1));       // not a tile
             Assert.Equal(-1, MapTiles.Neighbour(0, 1, 1, 0));
         }
 
         [Fact]
         public void AGreyedOutTileIsPassedOver()
         {
-            // 8 tiles; 2 and 5 failed to load.
-            Func<int, bool> usable = i => i != 2 && i != 5;
-            Assert.Equal(4, MapTiles.Neighbour(0, 8, 0, 1, usable));
-            Assert.Equal(0, MapTiles.Neighbour(4, 8, 0, -1, usable));
-            Assert.Equal(7, MapTiles.Neighbour(3, 8, 0, 1, usable));
-            Assert.Equal(-1, MapTiles.Neighbour(3, 8, -1, 0, usable));
-            Assert.Equal(-1, MapTiles.Neighbour(4, 8, 1, 0, usable));
-            Assert.Equal(-1, MapTiles.Neighbour(6, 8, 0, -1, i => i == 6));
+            // 11 tiles, rows (0 1 2) (3 4 5) (6 7 8) (9 10); 3 and 7 failed to load.
+            Func<int, bool> usable = i => i != 3 && i != 7;
+            Assert.Equal(6, MapTiles.Neighbour(0, 11, 0, 1, usable));
+            Assert.Equal(0, MapTiles.Neighbour(6, 11, 0, -1, usable));
+            Assert.Equal(10, MapTiles.Neighbour(4, 11, 0, 1, usable));
+            Assert.Equal(8, MapTiles.Neighbour(6, 11, 1, 0, usable));
+            Assert.Equal(-1, MapTiles.Neighbour(4, 11, -1, 0, usable));
+            Assert.Equal(-1, MapTiles.Neighbour(9, 11, 0, -1, i => i == 9));
         }
 
         [Fact]
@@ -648,7 +657,7 @@ namespace CustomMaps.Tests
                 $"The game's New Mission panel has changed (fingerprint 0x{print:X16}UL). Decompile " +
                 "MissionEditorNewMenuV2 and NewMissionMapButton (NOMapForge/tools/GameProbe), check Awake still binds " +
                 "mapButtons[i] to Maps[i] and makes no tile, MapSelected still sets selectedMap and calls OnMapSelected " +
-                "on every tile, Create and CreateUnnamed still make the key from selectedMap.PrefabName, and SetMap still " +
+                "on every tile, Create and CreateUnnamed still make the key from selectedMap.JsonKey, and SetMap still " +
                 "sets the name and picture; then set MapTiles.VerifiedGameMethods to that value.");
         }
 

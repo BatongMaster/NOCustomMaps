@@ -37,7 +37,7 @@ namespace CustomMaps.Patches
             }
             catch (Exception e)
             {
-                Plugin.LogWarning($"New Mission panel: {e.GetType().Name}: {e.Message}; the panel keeps the game's two maps");
+                Plugin.LogWarning($"New Mission panel: {e.GetType().Name}: {e.Message}; the panel keeps the game's maps");
             }
         }
 

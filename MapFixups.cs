@@ -90,15 +90,15 @@ namespace CustomMaps
 
             MapManifest m = map.Manifest;
 
-            // MapScenes.Load calls SetActive(true) after instantiating (as MapSettingsManager.LoadMap did
-            // up to game 0.34), so
-            // the shipped prefabs are stored inactive. Match that: an active prefab
-            // would run every Awake on the instance before the game expects it to.
+            // Kept inactive: SceneMaps instantiates it into the map's scene, gives its network
+            // objects their scene ids, and only then activates it. An active prefab would run
+            // every Awake on the instance before that.
             root.SetActive(false);
             root.name = m.RootPrefab;
 
             MapSettings settings = root.GetComponent<MapSettings>() ?? root.AddComponent<MapSettings>();
 
+            settings.MapDetails = map.Details;
             settings.MapSize = new Vector2(m.MapSizeX, m.MapSizeY);
             settings.GridSizeX = m.GridSizeX;
             settings.GridSizeY = m.GridSizeY;
@@ -120,13 +120,10 @@ namespace CustomMaps
             if (settings.ReflectionProbePoint == null)
                 settings.ReflectionProbePoint = root.transform;
 
-            // Airbases first: they are the map's network objects. Up to game 0.34 they were listed in a
-            // NetworkMap component here; from 0.35 they are scene objects, numbered on the instance when
-            // its scene is made (MapScenes.AssignSceneIds).
+            // The airbases are the map's network objects. They are Mirage scene objects since the game
+            // loads maps as scenes (December 2026): SceneMaps gives each instance's identities their ids.
             List<Mirage.NetworkIdentity> networked = AirbaseBuilder.Build(root, map);
-            settings.MapDetails = map.Details;
-            Plugin.LogDebug($"{root.name}: {networked?.Count ?? 0} network object(s) built");
-
+            Plugin.LogDebug($"{map.Name()}: {networked.Count} network object(s) on the map");
             int rebound = RebindTerrain(root, m.TerrainRoot);
 
             // The raised lakes' footprints and heights, read from their sheets, for the game's water
@@ -1668,9 +1665,8 @@ namespace CustomMaps
             Plugin.LogDebug(report.ToString().TrimEnd());
         }
 
-        /// <summary>Every shipped map read this session: since game 0.35 the inactive copies
-        /// <see cref="DonorScenes"/> takes of the donor maps' scenes (Heartland and Ignus by default).</summary>
-        public static IEnumerable<MapSettings> ShippedMaps() => DonorScenes.All;
+        /// <summary>Every shipped map copied to borrow from (ShippedScenes).</summary>
+        public static IEnumerable<MapSettings> ShippedMaps() => ShippedScenes.Maps;
 
         /// <summary>
         /// Swaps placeholder materials for the base game's.
@@ -1741,15 +1737,12 @@ namespace CustomMaps
                                   "and rebuild the bundle.");
         }
 
-        /// <summary>Colour input on <c>Shader Graphs/TerrainShader2</c>, game 0.35's terrain shader.
-        /// Heartland is drawn there as 2x2 tiles, each with its own material and 2048² textures,
-        /// which <c>_divisions</c> and <c>_offset</c> place: tile x0y0 has 0.5 and (0, 0.5), x1y1 0.5
-        /// and (0.5, 1). A whole-map texture is one tile: 1 and (0, 1).</summary>
+        /// <summary>Colour input on <c>Shader Graphs/TerrainShader2</c>, which draws Heartland since
+        /// December 2026.</summary>
         const string TileBasecolorProperty = "_tile_basecolor";
 
-        /// <summary>Ground cover on <c>TerrainShader2</c>. Game 0.35 kept grass, rock and the lush
-        /// layer ("layer1", Heartland's <c>terrain1_veg_*</c> with <c>lush1_macro_b</c>); the
-        /// ploughed-fields layer is gone, so a map's fields splat has nowhere to go.</summary>
+        /// <summary>Ground-cover inputs on <c>TerrainShader2</c>. It has no ploughed fields any more, so a
+        /// map's fields splat is not used.</summary>
         static readonly (string Property, Func<MapManifest, string> Asset)[] TileSplatProperties =
         {
             ("_grass_splat", m => m.SplatGrass),
@@ -1759,62 +1752,83 @@ namespace CustomMaps
 
         static Texture2D _flatNormal;
 
-        /// <summary>A normal map that bends nothing, in both of the ways Unity unpacks one (RGB, and
-        /// the AG of DXT5nm).</summary>
+        /// <summary>A normal map without relief, for both ways a normal is unpacked (x, or x times w).</summary>
         static Texture2D FlatNormal()
         {
             if (_flatNormal != null) return _flatNormal;
-            _flatNormal = new Texture2D(2, 2, TextureFormat.RGBA32, false, true)
+
+            _flatNormal = new Texture2D(1, 1, TextureFormat.RGBA32, mipChain: false, linear: true)
             {
-                name = "NOCustomMaps flat normal",
+                name = "CustomMaps flat normal",
                 hideFlags = HideFlags.DontSave,
             };
-            _flatNormal.SetPixels(new[] { new Color(0.5f, 0.5f, 1f, 1f), new Color(0.5f, 0.5f, 1f, 1f),
-                                          new Color(0.5f, 0.5f, 1f, 1f), new Color(0.5f, 0.5f, 1f, 1f) });
-            _flatNormal.Apply(false, true);
+            _flatNormal.SetPixel(0, 0, new Color(0.5f, 0.5f, 1f, 1f));
+            _flatNormal.Apply(updateMipmaps: false, makeNoLongerReadable: true);
             return _flatNormal;
         }
 
         /// <summary>
-        /// Game 0.35's terrain: gives the per-map copy of a donor tile's material the map's own
-        /// surface.
+        /// The map's own ground on <c>TerrainShader2</c>, read from the compiled shader (0.35.4).
         ///
-        /// Every tile input is Heartland's x0y0 quadrant otherwise, stretched over the whole map:
-        /// its colour, its relief shading (<c>_tile_normal</c>, <c>_tile_ao</c>), its ground cover,
-        /// its forest tint (<c>_veg_color</c>) and, new in 0.35, its snow (<c>_snowmask</c>). That
-        /// is what Nevada looked like on the first 0.35 test: green forest and snowfields on a desert.
-        /// A map ships one colour texture and the splats; the shading inputs are set to do nothing
-        /// (the mesh's own normals light it, as before), the snow is cleared and the vegetation takes
-        /// its colour from the map's own imagery. Textures are set to repeat so the tile offset works
-        /// whichever whole number the shader expects.
+        /// Heartland is four tiles there, each with a material and textures of its own, and what is borrowed
+        /// is one tile's: unchanged, that quarter of Heartland, its relief, forests and snow included, lies
+        /// stretched over a custom map. The shader samples the tile's textures at the mesh's UV0, which on a
+        /// custom map runs 0 to 1 over the whole map. Then:
+        ///
+        /// <c>_divisions</c> and <c>_offset</c> turn the tile's UV into the map's, for <c>_veg_color</c> and
+        /// the game's blast map (<c>BlastManager</c>: 0 to 1 from the south-west corner, clamped). For one
+        /// tile that is the map they are 1 and (0, 0); an offset of (0, 1) would wrap to the same colour, but
+        /// clamp every burn mark to the north edge.
+        ///
+        /// <c>_macro_scale</c>, <c>_micro_scale</c> and <c>_breakup_scale</c> are repeats per tile, and
+        /// <c>_breakup_intensity</c> shifts the imagery by up to a thousandth of a tile each: 61 m on
+        /// Heartland's 41 km tiles, but 300 m on a 200 km map, which would carry the painted ground off its
+        /// roads. They are scaled by the map's size over the donor tile's, so both stay as many metres as on
+        /// Heartland.
         /// </summary>
         static void ApplyTiledTerrain(GameObject root, Material terrain, LoadedMap map, Texture2D macro)
         {
-            macro.wrapMode = TextureWrapMode.Repeat;
-            terrain.SetTexture(TileBasecolorProperty, macro);
+            void Texture(string property, Texture texture)
+            {
+                if (terrain.HasProperty(property)) terrain.SetTexture(property, texture);
+            }
+
+            float divisions = terrain.HasProperty("_divisions") ? terrain.GetFloat("_divisions") : 1f;
+            Vector2 tile = (_donor != null ? _donor.MapSize : Vector2.zero) * divisions;
+            var repeats = new Vector2(TiledTerrain.Repeats(map.Manifest.MapSizeX, tile.x),
+                                      TiledTerrain.Repeats(map.Manifest.MapSizeY, tile.y));
+
+            Texture(TileBasecolorProperty, macro);
+            Texture("_veg_color", macro);
+            Texture("_snowmask", Texture2D.blackTexture);
+            Texture("_tile_ao", Texture2D.whiteTexture);
+            Texture("_tile_normal", FlatNormal());
+
             if (terrain.HasProperty("_divisions")) terrain.SetFloat("_divisions", 1f);
-            if (terrain.HasProperty("_offset")) terrain.SetVector("_offset", new Vector4(0f, 1f, 0f, 0f));
-            if (terrain.HasProperty("_veg_color")) terrain.SetTexture("_veg_color", macro);
-            if (terrain.HasProperty("_snowmask")) terrain.SetTexture("_snowmask", Texture2D.blackTexture);
-            if (terrain.HasProperty("_tile_ao")) terrain.SetTexture("_tile_ao", Texture2D.whiteTexture);
-            if (terrain.HasProperty("_tile_normal")) terrain.SetTexture("_tile_normal", FlatNormal());
+            if (terrain.HasProperty("_offset")) terrain.SetVector("_offset", Vector4.zero);
+            foreach (string scale in new[] { "_macro_scale", "_micro_scale" })
+                if (terrain.HasProperty(scale)) terrain.SetVector(scale, Vector2.Scale(terrain.GetVector(scale), repeats));
+            if (terrain.HasProperty("_breakup_scale"))
+                terrain.SetFloat("_breakup_scale", terrain.GetFloat("_breakup_scale") * repeats.x);
+            if (terrain.HasProperty("_breakup_intensity"))
+                terrain.SetFloat("_breakup_intensity", terrain.GetFloat("_breakup_intensity") / repeats.x);
 
             int replaced = 0, missing = 0;
             foreach ((string property, Func<MapManifest, string> name) in TileSplatProperties)
             {
                 if (!terrain.HasProperty(property)) continue;
+
                 string asset = name(map.Manifest);
                 Texture2D splat = string.IsNullOrEmpty(asset) ? null : map.Asset<Texture2D>(asset);
                 if (splat == null) { missing++; continue; }
-                splat.wrapMode = TextureWrapMode.Repeat;
+
                 terrain.SetTexture(property, splat);
                 replaced++;
             }
 
-            Plugin.LogInfo($"{root.name}: terrain drawn with '{macro.name}' ({macro.width}x{macro.height}) on " +
-                           $"{terrain.shader?.name}, {replaced} ground-cover map(s) of its own" +
-                           (missing > 0 ? $", {missing} absent (those keep the donor's)" : "") +
-                           ", no snow, flat tile shading");
+            Plugin.LogInfo($"{root.name}: the ground is drawn with this map's '{macro.name}' ({macro.width}x{macro.height}) and " +
+                           $"{replaced} ground-cover map(s) on '{terrain.shader?.name}', its detail repeated {repeats.x:0.##} times " +
+                           $"the donor's over the map" + (missing > 0 ? $"; {missing} ground-cover map(s) absent, those are the donor's" : ""));
         }
 
         static void BorrowMaterials(GameObject root, LoadedMap map)
@@ -1847,9 +1861,9 @@ namespace CustomMaps
             }
             else if (macro != null)
             {
-                Plugin.LogWarning($"{root.name}: the donor's terrain shader '{terrain.shader?.name}' has neither " +
-                                  $"{MacroBasecolorProperty} nor {TileBasecolorProperty}, so the terrain wears " +
-                                  $"{_donor?.name}'s imagery. The game's terrain shader changed again.");
+                Plugin.LogWarning($"{root.name}: the game's terrain shader '{terrain.shader?.name}' takes neither " +
+                                  $"{MacroBasecolorProperty} nor {TileBasecolorProperty}, so the ground wears " +
+                                  $"{_donor?.name}'s imagery: a game update changed it");
             }
             else if (macro == null)
             {
@@ -2414,25 +2428,23 @@ namespace CustomMaps
         /// configured donor. City buildings come from Ignus even when the terrain
         /// materials come from Heartland, and every shipped prefab is reachable from the
         /// manager regardless of which map is being played.</summary>
-        public static MapSettings ShippedMap(string prefabName) => DonorScenes.Get(prefabName);
+        public static MapSettings ShippedMap(string prefabName) => ShippedScenes.Named(prefabName);
 
         static void ResolveDonor()
         {
             if (_donorResolved) return;
             _donorResolved = true;
 
-            // The copies DonorScenes took of the shipped maps' scenes, before any custom map is
-            // prepared (MapScenes.Load). Up to game 0.34 these were the shipped prefabs themselves.
+            // Copied by SceneMaps before the map is prepared (ShippedScenes): the configured donor, or else
+            // any shipped map that was copied.
             string wanted = Plugin.DonorMap.Value;
-            _donor = DonorScenes.Get(wanted);
-
-            // Fall back to any shipped map read.
+            _donor = ShippedScenes.Named(wanted);
             if (_donor == null)
             {
-                foreach (MapSettings copy in DonorScenes.All)
+                foreach (MapSettings shipped in ShippedScenes.Maps)
                 {
-                    _donor = copy;
-                    Plugin.LogWarning($"donor map '{wanted}' not found, using '{copy.name}'");
+                    _donor = shipped;
+                    Plugin.LogWarning($"donor map '{wanted}' not found, using '{shipped.name}'");
                     break;
                 }
             }

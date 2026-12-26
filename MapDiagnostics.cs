@@ -105,13 +105,8 @@ namespace CustomMaps
             }
 
             // --- networking ---
-            // Game 0.35: no NetworkMap. The map's network objects are scene objects, numbered on the
-            // instance when its scene is made (MapScenes.AssignSceneIds).
             int objects = settings.GetComponentsInChildren<Mirage.NetworkIdentity>(true).Length;
-            Line(report, "network objects", $"{objects}" +
-                                            (objects == 0 ? "  OK (nothing to spawn)" : "  OK (scene ids from the map name and hierarchy order)"));
-            if (settings.MapDetails == null)
-                Line(report, "MapDetails", "missing  WARN — MapSettings.MapDetails is not set");
+            Line(report, "Network", $"{objects} network object(s), made scene objects when the map's scene is made (SceneMaps)  OK");
 
             // --- presentation ---
             Line(report, "MapImage", settings.MapImage != null
@@ -297,7 +292,8 @@ namespace CustomMaps
             sides.Sort(StringComparer.Ordinal);
             line.Append(" (").Append(string.Join(", ", sides)).Append(')');
 
-            int networked = settings.GetComponentsInChildren<Mirage.NetworkIdentity>(true).Length;
+            int networked = 0;
+            networked = settings.GetComponentsInChildren<Mirage.NetworkIdentity>(true).Length;
 
             line.Append($", {networked} network object(s) registered");
 
